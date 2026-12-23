@@ -5,28 +5,47 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>이웃 새 글</title>
 <link rel="icon" href="data:,">
+<link rel="dns-prefetch" href="https://m.blog.naver.com">
+<script>
+// 화면이 그려지기 전에 테마를 정해 밝은 화면이 번쩍이지 않게 한다
+const darkOS = matchMedia('(prefers-color-scheme: dark)');
+const themePref = () => { const t = localStorage.getItem('theme'); return t === 'light' || t === 'dark' ? t : 'system'; };
+function applyTheme() {
+  const t = themePref();
+  document.documentElement.dataset.theme = t === 'system' ? (darkOS.matches ? 'dark' : 'light') : t;
+}
+applyTheme();
+darkOS.addEventListener('change', applyTheme);
+</script>
 <style>
 :root {
   color-scheme: light;
   --blue: #156082; --blue-deep: #0f4a65; --on-blue: #fff; --blue-sub: #cfe3ec;
   --green: #196b24; --panel: #fff; --ink: #18242b; --sub: #55656f; --line: #d3dce1; --warn: #a3391c;
+  --bg: #eef2f4; --soft: #f7f9fa; --rule: #3c7c99; --mark: #196b24; --focus: #156082;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --blue: #12485f; --blue-deep: #0c3546; --blue-sub: #b5cfdb;
+  --green: #1f7a2c; --panel: #1b2429; --ink: #e6ecef; --sub: #a3b3bc; --line: #35434b; --warn: #f0936f;
+  --bg: #11171a; --soft: #161e22; --rule: #2c637b; --mark: #7fd08a; --focus: #7cc0de;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; height: 100dvh; background: #eef2f4; color: var(--ink); font: 15px/1.5 Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+body { margin: 0; height: 100dvh; background: var(--bg); color: var(--ink); font: 15px/1.5 Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 6px 12px; }
+button { cursor: pointer; color: var(--ink); border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 6px 12px; }
 button:hover { border-color: var(--sub); }
 button:disabled { opacity: .55; cursor: default; }
 button.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
 button.primary:hover { background: #125019; }
 button.plain { border-color: transparent; background: none; color: var(--sub); }
 button.plain:hover { color: var(--ink); }
-:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 input, select, textarea { border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 6px 9px; }
 h1, h2, p { margin: 0; }
 
-/* 위: 제목 | 피드 가져오기, 아래: 서로이웃 피드 | 포스트 내용 */
+/* 위: 제목 | 모드 전환과 설정, 아래: 서로이웃 피드 | 포스트 내용 */
 .app { height: 100%; padding: 8px; display: grid; gap: 8px; grid-template: 56px minmax(0, 1fr) / clamp(270px, 22%, 340px) minmax(0, 1fr) 160px; }
 .title { grid-column: 1 / 3; background: var(--blue); color: var(--on-blue); display: grid; place-items: center; }
 .title { min-width: 0; padding: 0 16px; }
@@ -35,12 +54,12 @@ h1, h2, p { margin: 0; }
 .icons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .icons button { display: grid; place-items: center; padding: 0; border: 0; border-radius: 0; background: var(--green); color: #fff; }
 .icons button:hover { background: #125019; }
-.icons button[aria-pressed=true] { background: #fff; color: var(--green); box-shadow: inset 0 0 0 3px var(--green); }
+.icons button[aria-pressed=true] { background: var(--panel); color: var(--mark); box-shadow: inset 0 0 0 3px var(--green); }
 .icons span { display: contents; }
 .icons img { display: block; }
 .feed { background: var(--blue); color: var(--on-blue); display: flex; flex-direction: column; min-height: 0; }
 .feed :focus-visible { outline-color: #fff; outline-offset: -2px; }
-.tools { padding: 12px; display: grid; gap: 8px; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #3c7c99; }
+.tools { padding: 12px; display: grid; gap: 8px; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--rule); }
 .tools h2 { font-size: 16px; }
 .tools input, .tools select { width: 100%; min-width: 0; color: var(--ink); border-color: transparent; }
 .wide { grid-column: 1 / -1; }
@@ -52,19 +71,19 @@ h1, h2, p { margin: 0; }
 .tabs button[aria-pressed=true] { color: #fff; border-color: #fff; font-weight: 600; }
 #updated { font-size: 12px; color: var(--blue-sub); padding: 6px 12px; }
 #list { overflow-y: auto; flex: 1; scrollbar-color: #6fa3ba transparent; }
-.post { display: flex; gap: 10px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #3c7c99; border-radius: 0; padding: 11px 12px; background: none; }
+.post { color: inherit; display: flex; gap: 10px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; padding: 11px 12px; background: none; }
 .post:hover { background: var(--blue-deep); }
 .post.on { background: var(--panel); color: var(--ink); }
 .post .tx { flex: 1; min-width: 0; }
 .post .tt { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .post .meta { font-size: 13px; color: var(--blue-sub); }
 .post .cm { margin-left: 8px; color: #fff; }
-.post.on .cm { color: var(--green); }
+.post.on .cm { color: var(--mark); }
 .post.on .meta { color: var(--sub); }
 .post img { width: 52px; height: 52px; object-fit: cover; flex: none; }
 .feed .empty { padding: 24px 14px; }
 .feed .empty p { margin-bottom: 12px; }
-.feed .empty button:not(.primary) { margin-left: 8px; color: var(--ink); }
+.feed .empty button + button { margin-left: 8px; }
 
 .view { grid-column: 2 / -1; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
@@ -73,8 +92,8 @@ h1, h2, p { margin: 0; }
 .head a { color: var(--blue); white-space: nowrap; }
 .split { flex: 1; min-height: 0; display: flex; }
 #frame { flex: 1; min-width: 0; min-height: 0; display: flex; }
-#frame iframe { flex: 1; min-width: 0; border: 0; display: block; }
-#side { flex: 0 0 40%; min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; padding: 16px; text-align: center; background: #f7f9fa; border-left: 8px solid #eef2f4; }
+#frame iframe { flex: 1; min-width: 0; border: 0; display: block; background: #fff; color-scheme: light; }
+#side { flex: 0 0 40%; min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; padding: 16px; text-align: center; background: var(--soft); border-left: 8px solid var(--bg); }
 #mode { padding: 5px 6px; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; }
 #none { margin: auto; padding: 24px; color: var(--sub); }
@@ -112,12 +131,12 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .mem small { display: block; color: var(--sub); }
 .mem small.err { color: var(--warn); }
 .more { text-align: center; width: 100%; background: none; color: #fff; border: 0; padding: 12px; }
-#toast { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 4px; display: flex; gap: 12px; align-items: center; max-width: calc(100vw - 32px); z-index: 2; }
-#toast button { background: none; border: 0; padding: 0; text-decoration: underline; white-space: nowrap; }
+#toast { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); background: #18242b; color: #fff; border: 1px solid var(--line); padding: 10px 16px; border-radius: 4px; display: flex; gap: 12px; align-items: center; max-width: calc(100vw - 32px); z-index: 2; }
+#toast button { color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; white-space: nowrap; }
 
 @media (max-width: 1000px) {
   .split { flex-direction: column; }
-  #side { flex-basis: 50%; border-left: 0; border-top: 8px solid #eef2f4; }
+  #side { flex-basis: 50%; border-left: 0; border-top: 8px solid var(--bg); }
 }
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr) 120px; }
@@ -129,8 +148,22 @@ dialog.page[open] { display: flex; flex-direction: column; }
   .app.open .view { display: flex; }
   #back { display: block; white-space: nowrap; }
 }
-.backup { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
-.backup p { width: 100%; margin: 0; font-size: 13px; color: #59636e; }
+.groups h3 { margin: 0 0 8px; font-size: 14px; }
+.groups section { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.themes { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.themes label { flex: 1; text-align: center; padding: 6px 4px; cursor: pointer; }
+.themes label + label { border-left: 1px solid var(--line); }
+.themes input { position: absolute; opacity: 0; pointer-events: none; }
+.themes label:has(:checked) { background: var(--blue); color: #fff; }
+.themes label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -4px; }
+.backup { display: flex; flex-wrap: wrap; gap: 6px; }
+.backup h3, .backup p { width: 100%; margin: 0; }
+.backup p { font-size: 13px; }
+@media (max-width: 760px) {
+  .pbody { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  .groups { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  .gmain { overflow: visible; }
+}
 </style>
 </head>
 <body>
@@ -139,7 +172,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
   <nav class="icons" aria-label="보기 전환">
     <button id="vMe" title="내 블로그" aria-label="내 블로그"><img id="fav" src="https://blog.naver.com/favicon.ico" width="24" height="24" alt="" referrerpolicy="no-referrer"><span id="favAlt" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M13 7l4 4"/></svg></span></button>
     <button id="vNb" title="서로이웃" aria-label="서로이웃"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6 6.500-6s6.500 2 6.500 6"/><path d="M15.500 4.800a3.500 3.500 0 0 1 0 6.400"/><path d="M18 14.500c2.200.8 3.500 2.700 3.500 5.500"/></svg></button>
-    <button id="import" title="피드 가져오기" aria-label="피드 가져오기"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="M7.500 10l4.500 4.500L16.500 10"/><path d="M4 17v3h16v-3"/></svg></button>
+    <button id="import" title="설정" aria-label="설정"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100"/><circle cx="12" cy="12" r="6.500"/></svg></button>
   </nav>
   <section class="feed" aria-label="서로이웃 피드">
     <div class="tools">
@@ -172,12 +205,21 @@ dialog.page[open] { display: flex; flex-direction: column; }
 </div>
 
 <dialog id="addDlg" class="page" aria-labelledby="addT">
-  <div class="phead"><h2 id="addT">서로이웃 그룹별로 가져오기</h2><button class="primary" id="addDone">피드 보기</button></div>
+  <div class="phead"><h2 id="addT">설정</h2><button id="addDone">닫기</button></div>
   <div class="pbody">
-    <nav class="groups" aria-label="그룹">
+    <nav class="groups" aria-label="설정 메뉴">
+      <h3>서로이웃 그룹</h3>
       <div id="groups"></div>
       <form id="newGroup"><input id="gName" maxlength="30" placeholder="새 그룹 이름" aria-label="새 그룹 이름" autocomplete="off"><button>추가</button></form>
-      <div class="backup"><p>이웃 목록은 이 브라우저에만 저장됩니다.</p><button id="bSave">백업 저장</button><button id="bLoad">백업 불러오기</button><input type="file" id="bFile" accept=".json,application/json" hidden></div>
+      <section>
+        <h3 id="themeT">화면 테마</h3>
+        <div class="themes" id="themes" role="radiogroup" aria-labelledby="themeT">
+          <label><input type="radio" name="theme" value="system">시스템</label>
+          <label><input type="radio" name="theme" value="light">라이트</label>
+          <label><input type="radio" name="theme" value="dark">다크</label>
+        </div>
+      </section>
+      <section class="backup"><h3>백업</h3><p>이웃 목록은 이 브라우저에만 저장됩니다.</p><button id="bSave">백업 저장</button><button id="bLoad">백업 불러오기</button><input type="file" id="bFile" accept=".json,application/json" hidden></section>
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
     <div class="gmain" id="gMain">
@@ -347,7 +389,7 @@ function emptyList() {
     if (!S.myId) return h('div', { className: 'empty' }, h('p', {}, '내 블로그 아이디를 먼저 적어주세요.'), h('button', { className: 'primary', onclick: openAdd }, '아이디 적기'));
     return h('div', { className: 'empty' }, loading ? '글을 불러오는 중이에요.' : feed.get(S.myId)?.error || '글이 없어요.');
   }
-  if (!S.neighbors.length) return h('div', { className: 'empty' }, h('p', {}, '서로이웃 그룹을 담으면 새 글이 여기에 모입니다.'), h('button', { className: 'primary', onclick: openAdd }, '피드 가져오기'), h('button', { onclick: () => $('bLoad').click() }, '백업 불러오기'));
+  if (!S.neighbors.length) return h('div', { className: 'empty' }, h('p', {}, '서로이웃 그룹을 담으면 새 글이 여기에 모입니다.'), h('button', { className: 'primary', onclick: openAdd }, '이웃 담기'), h('button', { onclick: () => $('bLoad').click() }, '백업 불러오기'));
   if (loading && tab === 'todo') return h('div', { className: 'empty' }, '글을 불러오는 중이에요.');
   return h('div', { className: 'empty' }, tab === 'todo' ? '이 조건에 남은 글이 없어요. 기간을 넓히면 더 볼 수 있습니다.' : '이 조건에 해당하는 글이 없어요.');
 }
@@ -356,9 +398,11 @@ function select(p) {
   current = p;
   if (p && mine()) sideOpen = true; // 내 글은 댓글을 보려고 고르는 것이라 댓글창을 바로 연다
   $('app').classList.toggle('open', !!p);
+  renderHead();
+  // 댓글창이 늦지 않도록 가장 먼저 열고, 목록과 글은 그다음에 그린다
+  if (p && sideOpen) showComment(); // 열어 둔 댓글창도 같은 글로
   render();
-  renderPost();
-  if (p && sideOpen) openWindow(commentUrl(p)); // 열어 둔 댓글창도 같은 글로
+  if (p && sideOpen) setTimeout(() => { if (current === p) renderFrame(); }); else renderFrame();
 }
 
 const postUrl = (p) => `https://blog.naver.com/${p.blogId}/${p.logNo}`;
@@ -368,6 +412,7 @@ const frame = (title, src) => h('iframe', { title, src, sandbox: 'allow-scripts 
 // 그래서 댓글은 진짜 네이버 창으로 열고, 글 옆에 비워 둔 자리에 맞춰 띄운다.
 let sideOpen = false; // 한 번 열면 다른 글을 골라도 열어 둔다
 let commentWin = null;
+let commentKey = ''; // 댓글창에 열려 있는 글
 function renderSide() { $('side').hidden = !(sideOpen && current); }
 function openWindow(url) {
   const r = $('side').getBoundingClientRect();
@@ -378,19 +423,25 @@ function openWindow(url) {
   commentWin = window.open(url, 'naver-comment', `${size},left=${left},top=${top}`);
   if (commentWin) commentWin.focus(); else toast('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
 }
-function openComment() { sideOpen = true; renderSide(); openWindow(commentUrl(current)); }
+function showComment() {
+  if (commentWin && !commentWin.closed && commentKey === current.key) return commentWin.focus(); // 다시 불러오지 않고 앞으로만
+  commentKey = current.key;
+  openWindow(commentUrl(current));
+}
+function openComment() { sideOpen = true; renderSide(); showComment(); }
 $('sShow').onclick = openComment;
 // 비밀번호는 네이버 로그인 창에서만 입력한다. 로그인하면 보던 글의 댓글창으로 이어진다.
-$('sLogin').onclick = () => openWindow('https://nid.naver.com/nidlogin.login?url=' + encodeURIComponent(commentUrl(current)));
+$('sLogin').onclick = () => { commentKey = current.key; openWindow('https://nid.naver.com/nidlogin.login?url=' + encodeURIComponent(commentUrl(current))); };
 $('sClose').onclick = () => { sideOpen = false; renderSide(); commentWin?.close(); };
 
-function renderPost() {
+function renderPost() { renderHead(); renderFrame(); }
+function renderHead() {
   const p = current;
   $('title').textContent = $('title').title = p ? p.title : mine() ? '내 블로그' : '이웃 새 글';
   $('none').hidden = !!p;
   $('head').hidden = $('split').hidden = !p;
   renderSide();
-  if (!p) return $('frame').replaceChildren();
+  if (!p) return;
   $('head').replaceChildren(
     h('button', { id: 'back', onclick: () => select(null) }, '목록으로'),
     h('div', { className: 't meta' }, [p.name, p.category, ago(p.date), typeof p.comments === 'number' ? `댓글 ${p.comments}` : ''].filter(Boolean).join(', ')),
@@ -401,6 +452,10 @@ function renderPost() {
       ...(mine() ? [] : status(p) === 'todo'
         ? [h('button', { onclick: () => mark(p, 'done') }, '완료'), h('button', { className: 'plain', onclick: () => mark(p, 'skip') }, '넘기기')]
         : [h('button', { onclick: () => mark(p, null) }, '남음으로 되돌리기')])));
+}
+function renderFrame() {
+  const p = current;
+  if (!p) return $('frame').replaceChildren();
   // 매번 새 iframe을 만들어 '뒤로 가기' 기록이 쌓이지 않게 하고, 안쪽 페이지가 이 화면을 통째로 바꾸지는 못하게 한다
   // PC 페이지에는 블로그 메뉴가 함께 나오므로, 글만 볼 때는 네이버의 글 전용 화면을 쓴다
   $('frame').replaceChildren(frame(p.title, mode === 'pc' ? postUrl(p) : `https://m.blog.naver.com/PostView.naver?blogId=${p.blogId}&logNo=${p.logNo}`));
@@ -454,7 +509,7 @@ async function loadFeed(force) {
   $('refresh').disabled = false;
 }
 
-// ---------- 그룹별 가져오기 ----------
+// ---------- 설정 ----------
 function extractIds(text) {
   const ids = [];
   for (const line of text.split(/[\n,]+/)) {
@@ -467,7 +522,8 @@ function extractIds(text) {
   const seen = new Set();
   return ids.filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
 }
-let group = null; // 가져오기 페이지에서 보고 있는 그룹
+let gathered = false; // 설정 창에서 이웃을 새로 담았는지
+let group = null; // 설정 창에서 보고 있는 그룹
 const picked = new Set();
 const members = () => S.neighbors.filter((n) => (n.group || '') === group);
 const say = (msg) => { $('addCount').textContent = msg; };
@@ -486,6 +542,7 @@ function openAdd() {
   else if (!list.includes(group)) group = list[0] ?? null;
   $('myId').value = S.myId || '';
   $('addText').value = '';
+  document.querySelector(`#themes input[value=${themePref()}]`).checked = true;
   say('');
   renderGroups();
   if (!$('addDlg').open) $('addDlg').showModal();
@@ -578,6 +635,7 @@ $('myId').onkeydown = (e) => { if (e.key === 'Enter') $('openM').click(); };
 async function addIds(ids, to = group) {
   const r = await update('addNeighbors', { ids, group: to });
   if (!r) return;
+  gathered = true;
   await reloadState();
   renderGroups();
   say([`‘${label(to)}’에 ${r.added}명을 새로 담았어요.`, r.same && `겹친 ${r.same}명은 건너뛰었어요.`, r.other && `${r.other}명은 이미 다른 그룹에 있어요.`].filter(Boolean).join(' '));
@@ -599,6 +657,7 @@ $('addOk').onclick = async () => {
   $('addText').value = '';
   await addIds(ids);
 };
+$('themes').onchange = (e) => { localStorage.setItem('theme', e.target.value); applyTheme(); };
 $('bSave').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(api.state(), null, 2)], { type: 'application/json' }));
   h('a', { href: url, download: `이웃목록-${new Date().toLocaleDateString('sv-SE')}.json` }).click();
@@ -617,7 +676,10 @@ $('bFile').onchange = async (e) => {
 };
 $('addDone').onclick = () => $('addDlg').close();
 $('addDlg').onclose = () => {
-  blog = group && members().length ? 'g:' + group : '';
+  const was = mine();
+  if (gathered) blog = group && members().length ? 'g:' + group : ''; // 새로 담은 그룹을 바로 보여준다
+  gathered = false;
+  if (was !== mine()) select(null);
   render();
   loadFeed();
 };
