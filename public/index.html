@@ -126,13 +126,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .steps button { white-space: nowrap; }
 #mDel { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; }
 #mDel:enabled { background: var(--warn); border-color: var(--warn); color: var(--panel); font-weight: 600; }
-#cInfo { margin: 6px 0 10px; }
-.crow { display: flex; align-items: center; gap: 14px; width: 100%; max-width: 820px; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 10px 4px; }
-.crow:hover { background: var(--soft); }
-.crow span { flex: 1; min-width: 0; }
-.crow small { display: block; color: var(--sub); }
-.crow b { color: var(--mark); white-space: nowrap; }
-#cList .cmore { margin-top: 12px; }
+#cMain { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; min-height: 240px; }
 #members { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; margin-top: 8px; }
 .mem { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .mem span { min-width: 0; }
@@ -232,9 +226,9 @@ dialog.page[open] { display: flex; flex-direction: column; }
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
     <div class="gmain" id="cMain" hidden>
-      <div class="gtitle"><h3>댓글 달린 내 글</h3><button id="cReload">새로고침</button><button class="plain" id="cNaver">네이버 관리 페이지</button></div>
-      <p id="cInfo" role="status"></p>
-      <div id="cList"></div>
+      <p><b>네이버 관리 페이지는 이 자리에 창으로 열립니다.</b></p>
+      <p id="cInfo" role="status">안 보이면 이 화면 뒤에 있는 것입니다.</p>
+      <button class="primary" id="cShow">관리 페이지 앞으로</button>
     </div>
     <div class="gmain" id="gMain">
       <div class="gtitle"><h3 id="gTitle"></h3><button class="plain" id="gDel">그룹 삭제</button></div>
@@ -427,14 +421,20 @@ let sideOpen = false; // 한 번 열면 다른 글을 골라도 열어 둔다
 let commentWin = null;
 let commentKey = ''; // 댓글창에 열려 있는 글
 function renderSide() { $('side').hidden = !(sideOpen && current); }
-function openWindow(url) {
-  const r = $('side').getBoundingClientRect();
+// 화면의 el 자리에 맞춰 네이버 창을 띄운다
+function dock(el, url, name) {
+  const r = el.getBoundingClientRect();
   const edge = Math.max(0, (outerWidth - innerWidth) / 2);
   const left = Math.round(screenX + edge + r.left + 8), top = Math.round(screenY + (outerHeight - innerHeight - edge) + r.top);
   // 새 창에도 제목·주소 줄이 있어서 그만큼 높이를 줄인다
   const size = `width=${Math.max(360, Math.round(r.width - 24))},height=${Math.max(400, Math.round(r.height - 70))}`;
-  commentWin = window.open(url, 'naver-comment', `${size},left=${left},top=${top}`);
-  if (commentWin) commentWin.focus(); else toast('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
+  const win = window.open(url, name, `${size},left=${left},top=${top}`);
+  win?.focus();
+  return win;
+}
+function openWindow(url) {
+  commentWin = dock($('side'), url, 'naver-comment');
+  if (!commentWin) toast('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
 }
 function showComment() {
   if (commentWin && !commentWin.closed && commentKey === current.key) return commentWin.focus(); // 다시 불러오지 않고 앞으로만
@@ -535,7 +535,7 @@ function extractIds(text) {
   const seen = new Set();
   return ids.filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
 }
-let pane = 'group'; // 설정 창 오른쪽에 보여줄 것: 이웃 그룹(group) 또는 댓글 달린 내 글(comments)
+let pane = 'group'; // 설정 창 오른쪽에 보여줄 것: 이웃 그룹(group) 또는 네이버 댓글 관리(comments)
 let gathered = false; // 설정 창에서 이웃을 새로 담았는지
 let group = null; // 설정 창에서 보고 있는 그룹
 const picked = new Set();
@@ -574,6 +574,7 @@ function renderGroups() {
   $('cMain').hidden = pane !== 'comments';
   $('gNone').hidden = pane !== 'group' || group !== null;
   $('gMain').hidden = pane !== 'group' || group === null;
+  if (pane !== 'comments') closeAdmin();
   if (group === null) return;
   const list2 = members();
   $('gTitle').textContent = label(group);
@@ -698,6 +699,7 @@ $('bFile').onchange = async (e) => {
 };
 $('addDone').onclick = () => $('addDlg').close();
 $('addDlg').onclose = () => {
+  closeAdmin();
   const was = mine();
   if (gathered) blog = group && members().length ? 'g:' + group : ''; // 새로 담은 그룹을 바로 보여준다
   gathered = false;
@@ -727,55 +729,15 @@ $('fav').onerror = noFav;
 if ($('fav').complete && !$('fav').naturalWidth) noFav();
 $('vNb').onclick = () => showView(false);
 $('vMe').onclick = () => showView(true);
-// ---------- 댓글 달린 내 글 ----------
-// 댓글 내용은 받을 수 없어서, 내 글을 최근 것부터 훑어 댓글이 있는 글과 개수만 모은다
-let cm = null;
-async function loadComments(fresh) {
-  if (fresh || !cm || cm.id !== S.myId) cm = { id: S.myId, page: 0, posts: [], done: false, busy: false, error: '' };
-  const c = cm;
-  if (c.busy || c.done) return;
-  c.busy = true;
-  c.error = '';
-  renderComments();
-  try {
-    const before = c.posts.filter((p) => p.comments).length, from = c.page;
-    // 댓글 달린 글이 하나도 없는 쪽은 건너뛰되, 한 번에 세 쪽까지만 받는다
-    do {
-      const d = await api.myPosts(c.page + 1);
-      if (c !== cm) return;
-      c.page++;
-      const seen = new Set(c.posts.map((p) => p.key));
-      c.posts.push(...d.posts.filter((p) => !seen.has(p.key)));
-      c.done = d.done;
-    } while (!c.done && c.page - from < 3 && c.posts.filter((p) => p.comments).length === before);
-  } catch (e) { c.error = e.message; }
-  c.busy = false;
-  if (c === cm) renderComments();
+let adminWin = null;
+function closeAdmin() { adminWin?.close(); adminWin = null; }
+function showAdmin() {
+  if (adminWin && !adminWin.closed) return adminWin.focus();
+  adminWin = dock($('cMain'), 'https://admin.blog.naver.com/AdminNaverCommentManageView.naver?blogId=' + S.myId, 'naver-admin');
+  $('cInfo').textContent = adminWin ? '안 보이면 이 화면 뒤에 있는 것입니다.' : '팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용한 뒤 아래 버튼을 눌러 주세요.';
 }
-function renderComments() {
-  const c = cm, list = c.posts.filter((p) => p.comments);
-  const unknown = c.posts.length > 0 && c.posts.every((p) => p.comments === null);
-  $('cReload').disabled = c.busy;
-  $('cInfo').textContent = !c.posts.length ? (c.busy ? '내 글을 확인하는 중이에요.' : c.error || '글이 없어요.')
-    : unknown ? '네이버에서 댓글 수를 받지 못했어요.'
-    : `최근 글 ${c.posts.length}개 중 ${list.length}개에 댓글이 있어요. 모두 ${list.reduce((n, p) => n + p.comments, 0)}개입니다.`;
-  $('cList').replaceChildren(...list.map((p) => h('button', { className: 'crow', onclick: () => openMine(p) },
-    h('span', {}, p.title, h('small', {}, ago(p.date))), h('b', {}, `댓글 ${p.comments}`))),
-    c.done || !c.posts.length && !c.error ? '' : h('button', { className: 'cmore', disabled: c.busy, onclick: () => loadComments() }, c.busy ? '확인하는 중' : c.error ? c.error + ' 다시 시도' : '더 오래된 글 확인'));
-}
-// 고른 글을 내 블로그 화면에서 댓글창과 함께 연다
-function openMine(p) {
-  gathered = false;
-  $('addDlg').close();
-  showView(true);
-  select({ ...p, owner: S.myId, name: feed.get(S.myId)?.name || S.myId });
-}
-$('allCm').onclick = () => { pane = 'comments'; renderGroups(); loadComments(true); };
-$('cReload').onclick = () => loadComments(true);
-$('cNaver').onclick = () => {
-  const win = window.open('https://admin.blog.naver.com/AdminNaverCommentManageView.naver?blogId=' + S.myId, 'naver-admin', 'width=1200,height=850');
-  if (win) win.focus(); else $('cInfo').textContent = '팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.';
-};
+$('allCm').onclick = () => { pane = 'comments'; renderGroups(); showAdmin(); };
+$('cShow').onclick = showAdmin;
 $('q').oninput = $('days').onchange = () => { limit = PAGE; render(); };
 $('blogSel').onchange = (e) => { blog = e.target.value; limit = PAGE; render(); if (!blog || blog.startsWith('g:')) loadFeed(); };
 
