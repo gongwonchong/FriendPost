@@ -65,12 +65,9 @@ h1, h2, p { margin: 0; }
 .head .meta { color: var(--sub); font-size: 13px; }
 .head a { color: var(--blue); white-space: nowrap; }
 .split { flex: 1; min-height: 0; display: flex; }
-#frame, #sFrame { flex: 1; min-width: 0; min-height: 0; display: flex; }
-#frame iframe, #sFrame iframe { flex: 1; min-width: 0; border: 0; display: block; }
-#side { flex: 0 0 40%; min-width: 0; display: flex; flex-direction: column; border-left: 8px solid #eef2f4; }
-.shead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
-.shead b { flex: 1; }
-.shead button { font-size: 13px; padding: 4px 9px; }
+#frame { flex: 1; min-width: 0; min-height: 0; display: flex; }
+#frame iframe { flex: 1; min-width: 0; border: 0; display: block; }
+#side { flex: 0 0 40%; min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; padding: 16px; text-align: center; background: #f7f9fa; border-left: 8px solid #eef2f4; }
 #mode { padding: 5px 6px; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; }
 #none { margin: auto; padding: 24px; color: var(--sub); }
@@ -152,8 +149,11 @@ dialog.page[open] { display: flex; flex-direction: column; }
     <div class="split" id="split" hidden>
       <div id="frame"></div>
       <section id="side" aria-label="댓글" hidden>
-        <div class="shead"><b>댓글</b><button id="sLogin">네이버 로그인</button><button id="sPop">새 창으로</button><button id="sClose">닫기</button></div>
-        <div id="sFrame"></div>
+        <p><b>댓글창은 이 자리에 네이버 창으로 열립니다.</b></p>
+        <p>안 보이면 이 화면 뒤에 있는 것입니다.</p>
+        <button class="primary" id="sShow">댓글창 앞으로</button>
+        <button id="sLogin">네이버 로그인</button>
+        <button class="plain" id="sClose">댓글창 닫기</button>
       </section>
     </div>
   </main>
@@ -292,35 +292,34 @@ function emptyList() {
 
 function select(p) {
   current = p;
-  if (p && commentWin && !commentWin.closed) commentWin.location = commentUrl(p); // 열어 둔 댓글창도 같은 글로
   $('app').classList.toggle('open', !!p);
   render();
   renderPost();
+  if (p && sideOpen) openWindow(commentUrl(p)); // 열어 둔 댓글창도 같은 글로
 }
 
 const postUrl = (p) => `https://blog.naver.com/${p.blogId}/${p.logNo}`;
 const commentUrl = (p) => `https://m.blog.naver.com/CommentList.naver?blogId=${p.blogId}&logNo=${p.logNo}`;
 const frame = (title, src) => h('iframe', { title, src, sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox' });
+// 화면 안(iframe)에 넣은 네이버 페이지에는 브라우저가 로그인 정보를 보내지 않는다.
+// 그래서 댓글은 진짜 네이버 창으로 열고, 글 옆에 비워 둔 자리에 맞춰 띄운다.
 let sideOpen = false; // 한 번 열면 다른 글을 골라도 열어 둔다
-function renderSide() {
-  const on = sideOpen && !!current;
-  $('side').hidden = !on;
-  $('sFrame').replaceChildren(...(on ? [frame('댓글', commentUrl(current))] : []));
-}
-// 브라우저가 화면 안 댓글창의 네이버 로그인을 막을 수 있어서, 별도 창으로도 열 수 있게 한다
 let commentWin = null;
+function renderSide() { $('side').hidden = !(sideOpen && current); }
 function openWindow(url) {
-  const w = Math.min(520, screen.availWidth), left = (screen.availLeft || 0) + screen.availWidth - w;
-  commentWin = window.open(url, 'naver-comment', `width=${w},height=${screen.availHeight - 80},left=${left},top=0`);
+  const r = $('side').getBoundingClientRect();
+  const edge = Math.max(0, (outerWidth - innerWidth) / 2);
+  const left = Math.round(screenX + edge + r.left + 8), top = Math.round(screenY + (outerHeight - innerHeight - edge) + r.top);
+  // 새 창에도 제목·주소 줄이 있어서 그만큼 높이를 줄인다
+  const size = `width=${Math.max(360, Math.round(r.width - 24))},height=${Math.max(400, Math.round(r.height - 70))}`;
+  commentWin = window.open(url, 'naver-comment', `${size},left=${left},top=${top}`);
   if (commentWin) commentWin.focus(); else toast('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
 }
-$('sPop').onclick = () => { openWindow(commentUrl(current)); if (commentWin) { sideOpen = false; renderSide(); } };
-$('sClose').onclick = () => { sideOpen = false; renderSide(); };
-// 비밀번호는 네이버 로그인 창에서만 입력한다. 로그인하고 돌아오면 옆 댓글창을 다시 불러온다.
-$('sLogin').onclick = () => {
-  openWindow('https://nid.naver.com/nidlogin.login?url=' + encodeURIComponent(commentUrl(current)));
-  if (commentWin) addEventListener('focus', renderSide, { once: true });
-};
+function openComment() { sideOpen = true; renderSide(); openWindow(commentUrl(current)); }
+$('sShow').onclick = openComment;
+// 비밀번호는 네이버 로그인 창에서만 입력한다. 로그인하면 보던 글의 댓글창으로 이어진다.
+$('sLogin').onclick = () => openWindow('https://nid.naver.com/nidlogin.login?url=' + encodeURIComponent(commentUrl(current)));
+$('sClose').onclick = () => { sideOpen = false; renderSide(); commentWin?.close(); };
 
 function renderPost() {
   const p = current;
@@ -335,7 +334,7 @@ function renderPost() {
     h('select', { id: 'mode', 'aria-label': '보기 방식', onchange: (e) => { mode = e.target.value; localStorage.setItem('mode', mode); renderPost(); } },
       h('option', { value: 'clean', selected: mode === 'clean' }, '글만'), h('option', { value: 'pc', selected: mode === 'pc' }, 'PC 화면')),
     h('div', { className: 'acts' },
-      h('button', { className: 'primary', onclick: () => { sideOpen = true; renderSide(); } }, '댓글 달기'),
+      h('button', { className: 'primary', onclick: openComment }, '댓글 달기'),
       ...(status(p) === 'todo'
         ? [h('button', { onclick: () => mark(p, 'done') }, '완료'), h('button', { className: 'plain', onclick: () => mark(p, 'skip') }, '넘기기')]
         : [h('button', { onclick: () => mark(p, null) }, '남음으로 되돌리기')])));
