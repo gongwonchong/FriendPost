@@ -6,6 +6,7 @@ const { spawn } = require('node:child_process');
 
 const PORT = Number(process.env.PORT) || 4780;
 const RSS_BASE = process.env.RSS_BASE || 'https://rss.blog.naver.com';
+const LIST_BASE = process.env.LIST_BASE || 'https://blog.naver.com';
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
 const CACHE_MS = 5 * 60 * 1000;
 const ID_RE = /^[a-z0-9_-]{2,40}$/i;
@@ -123,6 +124,40 @@ function readFeed({ mine, group, since, start, force }) {
   };
 }
 
+// ---------- 내 블로그의 오래된 글 ----------
+// RSS는 최근 글만 주므로, 그 뒤는 블로그 글 목록이 쓰는 주소로 받는다 (공식 API가 아니라 바뀔 수 있다)
+function listDate(text) {
+  const ago = text.match(/(\d+)\s*(분|시간)\s*전/);
+  if (ago) return Date.now() - ago[1] * (ago[2] === '분' ? 6e4 : 36e5);
+  const d = text.match(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/);
+  return d ? new Date(+d[1], d[2] - 1, +d[3]).getTime() : 0;
+}
+function listTitle(raw) {
+  try { return decode(decodeURIComponent(String(raw).replace(/\+/g, ' '))); } catch { return String(raw); }
+}
+async function myPosts(page) {
+  const id = state.myId;
+  if (!id) throw new Error('내 블로그 아이디가 없어요');
+  const size = 30;
+  let data;
+  try {
+    const res = await fetch(`${LIST_BASE}/PostTitleListAsync.naver?blogId=${id}&viewdate=&currentPage=${page}&categoryNo=0&parentCategoryNo=0&countPerPage=${size}`, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error('응답 ' + res.status);
+    // 응답에 JSON 문법에 없는 \' 가 섞여 있다
+    data = JSON.parse((await res.text()).replace(/\\'/g, "'"));
+    if (!Array.isArray(data.postList)) throw new Error('목록 없음');
+  } catch (e) {
+    throw new Error(`오래된 글을 받지 못했어요 (${e.name === 'SyntaxError' ? '형식이 다름' : e.message})`);
+  }
+  const posts = data.postList.filter((p) => /^\d+$/.test(p.logNo)).map((p) => ({
+    key: `${id}/${p.logNo}`, blogId: id, logNo: String(p.logNo), title: listTitle(p.title).trim() || '(제목 없음)',
+    category: '', excerpt: '', image: '', date: listDate(String(p.addDate || '')),
+    comments: /^\d+$/.test(p.commentCount) ? Number(p.commentCount) : null,
+  }));
+  const total = Number(data.totalCount) || 0;
+  return { id, posts, done: !posts.length || (total ? page * size >= total : posts.length < size) };
+}
+
 // ---------- 변경 ----------
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 function groupName(name) {
@@ -205,6 +240,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/feed') {
       const q = url.searchParams;
       return json(res, 200, readFeed({ mine: q.get('me') === '1', group: q.get('group'), since: Number(q.get('since')) || 0, start: q.get('start') === '1', force: q.get('force') === '1' }));
+    }
+    if (req.method === 'GET' && url.pathname === '/api/myposts') {
+      const page = Math.min(5000, Math.max(1, parseInt(url.searchParams.get('page'), 10) || 1));
+      return json(res, 200, await myPosts(page));
     }
     if (req.method === 'POST' && url.pathname === '/api/update') {
       if (!/^application\/json/.test(req.headers['content-type'] || '')) return json(res, 415, { error: 'json only' });

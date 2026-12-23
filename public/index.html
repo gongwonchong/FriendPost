@@ -108,7 +108,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .mem span { min-width: 0; }
 .mem small { display: block; color: var(--sub); }
 .mem small.err { color: var(--warn); }
-.more { width: 100%; background: none; color: #fff; border: 0; padding: 12px; }
+.more { text-align: center; width: 100%; background: none; color: #fff; border: 0; padding: 12px; }
 #toast { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 4px; display: flex; gap: 12px; align-items: center; max-width: calc(100vw - 32px); z-index: 2; }
 #toast button { background: none; border: 0; padding: 0; text-decoration: underline; white-space: nowrap; }
 
@@ -236,9 +236,49 @@ function toast(msg, label, fn) {
 
 const status = (p) => S.marks[p.key]?.status || 'todo';
 const groupOf = (id) => S.neighbors.find((n) => n.id === id)?.group || '';
+// 내 글: RSS로 받은 최근 글 뒤에 오래된 글을 이어 붙인다
+let old = { id: '', page: 0, posts: [], done: false, busy: false, error: '' };
+function resetOld() { old = { id: S.myId, page: 0, posts: [], done: false, busy: false, error: '' }; }
+function myPosts() {
+  const b = feed.get(S.myId);
+  const byNo = new Map((b?.posts || []).map((p) => [p.logNo, p]));
+  for (const p of old.posts) byNo.set(p.logNo, byNo.has(p.logNo) ? { ...byNo.get(p.logNo), comments: p.comments } : p);
+  return [...byNo.values()].map((p) => ({ ...p, owner: S.myId, name: b?.name || S.myId })).sort((x, y) => y.date - x.date);
+}
+async function loadOlder() {
+  if (!mine() || !S.myId || loading) return;
+  if (old.id !== S.myId) resetOld();
+  if (old.busy || old.done) return;
+  const o = old, before = myPosts().length;
+  o.busy = true;
+  o.error = '';
+  render();
+  try {
+    // 앞쪽 목록은 최근 글과 겹치므로, 새로 보일 글이 나올 때까지 넘긴다
+    do {
+      const r = await fetch('/api/myposts?page=' + (o.page + 1));
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      if (o !== old) return;
+      o.page++;
+      o.posts.push(...d.posts);
+      o.done = d.done;
+    } while (!o.done && myPosts().length === before && o.page < 5);
+  } catch (e) {
+    o.error = e.message || '오래된 글을 받지 못했어요';
+  }
+  o.busy = false;
+  if (o === old && mine()) render();
+}
+function olderRow() {
+  if (old.id === S.myId && old.done) return h('div', { className: 'more' }, '마지막 글까지 불러왔어요.');
+  if (old.busy) return h('div', { className: 'more' }, '오래된 글을 불러오는 중이에요.');
+  return h('button', { className: 'more', onclick: loadOlder }, old.error ? old.error + ' 다시 시도' : '오래된 글 더 보기');
+}
 function allPosts() {
   const seen = new Set();
-  return (mine() ? [S.myId] : S.neighbors.map((n) => n.id)).map((id) => feed.get(id)).filter(Boolean).flatMap((b) => b.posts.map((p) => ({ ...p, owner: b.id, name: b.name || b.id })))
+  if (mine()) return myPosts();
+  return S.neighbors.map((n) => feed.get(n.id)).filter(Boolean).flatMap((b) => b.posts.map((p) => ({ ...p, owner: b.id, name: b.name || b.id })))
     .filter((p) => !seen.has(p.key) && seen.add(p.key))
     .sort((a, b) => b.date - a.date);
 }
@@ -287,15 +327,15 @@ function render() {
     'aria-pressed': String(tab === k), onclick: () => { tab = k; limit = PAGE; render(); },
   }, `${v} ${inBlog.filter((p) => status(p) === k).length}`)));
   const posts = visible();
-  $('list').replaceChildren(...(posts.length ? posts.slice(0, limit).map(postRow) : [emptyList()]),
-    ...(posts.length > limit ? [h('button', { className: 'more', onclick: () => { limit += PAGE; render(); } }, `${posts.length - limit}개 더 보기`)] : []));
+  $('list').replaceChildren(...(posts.length ? (mine() ? posts : posts.slice(0, limit)).map(postRow) : [emptyList()]),
+    ...(mine() ? (S.myId && !loading ? [olderRow()] : []) : posts.length > limit ? [h('button', { className: 'more', onclick: () => { limit += PAGE; render(); } }, `${posts.length - limit}개 더 보기`)] : []));
 }
 
 function postRow(p) {
   return h('button', { className: 'post' + (current?.key === p.key ? ' on' : ''), onclick: () => select(p) },
     h('span', { className: 'tx' },
       h('span', { className: 'tt' }, p.title),
-      h('span', { className: 'meta' }, `${p.name}, ${ago(p.date)}`)),
+      h('span', { className: 'meta' }, `${mine() ? '' : p.name + ', '}${ago(p.date)}${p.comments ? `, 댓글 ${p.comments}` : ''}`)),
     p.image ? h('img', { src: p.image, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onerror() { this.remove(); } }) : null);
 }
 
@@ -565,7 +605,11 @@ $('addDlg').onclose = () => {
 };
 
 $('import').onclick = $('add').onclick = openAdd;
-$('refresh').onclick = () => loadFeed(true);
+$('refresh').onclick = () => { if (mine()) resetOld(); loadFeed(true); };
+$('list').addEventListener('scroll', () => {
+  const el = $('list');
+  if (mine() && !old.error && el.scrollTop + el.clientHeight > el.scrollHeight - 300) loadOlder();
+});
 let lastBlog = '';
 function showView(me) {
   if (me === mine()) return;
