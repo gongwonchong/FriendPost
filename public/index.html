@@ -177,7 +177,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
   </nav>
   <section class="feed" aria-label="서로이웃 피드">
     <div class="tools">
-      <div class="top wide"><h2 id="vName">서로이웃 피드</h2><span><button id="refresh">새로고침</button><button id="add">이웃 관리</button><button id="allCm" hidden>전체 댓글 관리</button></span></div>
+      <div class="top wide"><h2 id="vName">서로이웃 피드</h2><span><button id="refresh">새로고침</button><button id="add">이웃 관리</button></span></div>
       <select id="blogSel" aria-label="이웃 선택"></select>
       <select id="days" aria-label="기간">
         <option value="1">최근 하루</option><option value="3">최근 3일</option>
@@ -212,6 +212,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
       <h3>서로이웃 그룹</h3>
       <div id="groups"></div>
       <form id="newGroup"><input id="gName" maxlength="30" placeholder="새 그룹 이름" aria-label="새 그룹 이름" autocomplete="off"><button>추가</button></form>
+      <section><h3>내 블로그</h3><button id="allCm">전체 댓글 관리</button></section>
       <section>
         <h3 id="themeT">화면 테마</h3>
         <div class="themes" id="themes" role="radiogroup" aria-labelledby="themeT">
@@ -367,7 +368,6 @@ function render() {
   $('vMe').setAttribute('aria-pressed', mine());
   $('blogSel').hidden = $('days').hidden = $('tabs').hidden = $('add').hidden = mine();
   $('vName').textContent = mine() ? '내 블로그' : '서로이웃 피드';
-  $('allCm').hidden = !mine() || !S.myId;
   const inBlog = inScope().filter(inSelection);
   $('tabs').replaceChildren(...Object.entries(TABS).map(([k, v]) => h('button', {
     'aria-pressed': String(tab === k), onclick: () => { tab = k; limit = PAGE; render(); },
@@ -550,6 +550,8 @@ function openAdd() {
   $(group === null ? 'gName' : 'addText').focus();
 }
 function renderGroups() {
+  $('allCm').disabled = !S.myId;
+  $('allCm').title = S.myId ? '' : '내 블로그 아이디를 먼저 적어주세요';
   const list = groupList();
   $('groups').replaceChildren(...list.map((g) => h('button', {
     'aria-pressed': String(g === group), onclick: () => { group = g; picked.clear(); say(''); renderGroups(); $('addText').focus(); },
@@ -710,7 +712,7 @@ $('vNb').onclick = () => showView(false);
 $('vMe').onclick = () => showView(true);
 $('allCm').onclick = () => {
   const win = window.open('https://admin.blog.naver.com/AdminNaverCommentManageView.naver?blogId=' + S.myId, 'naver-admin', 'width=1200,height=850');
-  if (win) win.focus(); else toast('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
+  if (win) win.focus(); else say('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
 };
 $('q').oninput = $('days').onchange = () => { limit = PAGE; render(); };
 $('blogSel').onchange = (e) => { blog = e.target.value; limit = PAGE; render(); if (!blog || blog.startsWith('g:')) loadFeed(); };
