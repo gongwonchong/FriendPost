@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이웃 새 글</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light;
+  --blue: #156082; --blue-deep: #0f4a65; --on-blue: #fff; --blue-sub: #cfe3ec;
+  --green: #196b24; --panel: #fff; --ink: #18242b; --sub: #55656f; --line: #d3dce1; --warn: #a3391c;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100dvh; background: #eef2f4; color: var(--ink); font: 15px/1.5 Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 6px 12px; }
+button:hover { border-color: var(--sub); }
+button:disabled { opacity: .55; cursor: default; }
+button.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+button.primary:hover { background: #125019; }
+button.plain { border-color: transparent; background: none; color: var(--sub); }
+button.plain:hover { color: var(--ink); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+input, select, textarea { border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 6px 9px; }
+h1, h2, p { margin: 0; }
+
+/* 위: 제목 | 피드 가져오기, 아래: 서로이웃 피드 | 포스트 내용 */
+.app { height: 100%; padding: 8px; display: grid; gap: 8px; grid-template: 56px minmax(0, 1fr) / clamp(270px, 22%, 340px) minmax(0, 1fr) 160px; }
+.title { grid-column: 1 / 3; background: var(--blue); color: var(--on-blue); display: grid; place-items: center; }
+.title { min-width: 0; padding: 0 16px; }
+.title h1 { font-size: 22px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#import { background: var(--green); border: 0; border-radius: 0; color: #fff; font-weight: 600; }
+#import:hover { background: #125019; }
+
+.feed { background: var(--blue); color: var(--on-blue); display: flex; flex-direction: column; min-height: 0; }
+.feed :focus-visible { outline-color: #fff; outline-offset: -2px; }
+.tools { padding: 12px; display: grid; gap: 8px; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #3c7c99; }
+.tools h2 { font-size: 16px; }
+.tools input, .tools select { width: 100%; min-width: 0; color: var(--ink); border-color: transparent; }
+.wide { grid-column: 1 / -1; }
+.top { display: flex; align-items: center; justify-content: space-between; }
+.top button { background: none; border: 0; color: var(--on-blue); padding: 4px 6px; font-size: 14px; }
+.top button:hover { text-decoration: underline; }
+.tabs { display: flex; }
+.tabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--blue-sub); padding: 4px 2px; }
+.tabs button[aria-pressed=true] { color: #fff; border-color: #fff; font-weight: 600; }
+#updated { font-size: 12px; color: var(--blue-sub); padding: 6px 12px; }
+#list { overflow-y: auto; flex: 1; scrollbar-color: #6fa3ba transparent; }
+.post { display: flex; gap: 10px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #3c7c99; border-radius: 0; padding: 11px 12px; background: none; }
+.post:hover { background: var(--blue-deep); }
+.post.on { background: var(--panel); color: var(--ink); }
+.post .tx { flex: 1; min-width: 0; }
+.post .tt { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.post .meta { font-size: 13px; color: var(--blue-sub); }
+.post.on .meta { color: var(--sub); }
+.post img { width: 52px; height: 52px; object-fit: cover; flex: none; }
+.feed .empty { padding: 24px 14px; }
+.feed .empty p { margin-bottom: 12px; }
+
+.view { grid-column: 2 / -1; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.head .t { flex: 1 1 140px; min-width: 0; }
+.head .meta { color: var(--sub); font-size: 13px; }
+.head a { color: var(--blue); white-space: nowrap; }
+#frame { flex: 1; min-height: 0; display: flex; }
+#frame iframe { flex: 1; min-width: 0; min-height: 0; border: 0; display: block; }
+#frame iframe + iframe { flex: 0 0 38%; border-left: 8px solid #eef2f4; }
+#mode { padding: 5px 6px; }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; }
+#none { margin: auto; padding: 24px; color: var(--sub); }
+#back { display: none; }
+
+dialog { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); width: min(520px, calc(100vw - 32px)); padding: 22px; }
+dialog::backdrop { background: rgb(10 25 35 / .5); }
+dialog h2 { font-size: 18px; margin-bottom: 8px; }
+dialog p { color: var(--sub); font-size: 14px; }
+dialog textarea { width: 100%; height: 130px; margin: 12px 0 6px; }
+dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+dialog.page { width: calc(100vw - 16px); height: calc(100dvh - 16px); max-width: none; max-height: none; padding: 0; overflow: hidden; }
+dialog.page[open] { display: flex; flex-direction: column; }
+.phead { background: var(--blue); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; }
+.phead h2 { margin: 0; }
+.pbody { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
+.groups { border-right: 1px solid var(--line); padding: 12px; overflow-y: auto; }
+.groups #groups button { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-color: transparent; }
+.groups #groups button[aria-pressed=true] { background: var(--blue); color: #fff; }
+#newGroup { display: flex; gap: 6px; margin-top: 10px; }
+#newGroup input { flex: 1; min-width: 0; }
+#newGroup button { white-space: nowrap; }
+.gmain { overflow-y: auto; padding: 16px 20px; }
+.gtitle { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.gtitle h3 { margin: 0; font-size: 17px; flex: 1; }
+.steps { margin: 0 0 20px; padding-left: 20px; max-width: 680px; }
+.steps li { margin-top: 12px; }
+.steps .line { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+.steps .line input, .steps .line p { flex: 1; min-width: 0; }
+.steps textarea { height: 84px; margin: 8px 0 0; }
+.steps button { white-space: nowrap; }
+#members { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; margin-top: 8px; }
+.mem { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.mem span { min-width: 0; }
+.mem small { display: block; color: var(--sub); }
+.mem small.err { color: var(--warn); }
+.more { width: 100%; background: none; color: #fff; border: 0; padding: 12px; }
+#toast { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 4px; display: flex; gap: 12px; align-items: center; max-width: calc(100vw - 32px); z-index: 2; }
+#toast button { background: none; border: 0; padding: 0; text-decoration: underline; white-space: nowrap; }
+
+@media (max-width: 1000px) {
+  #frame { flex-direction: column; }
+  #frame iframe + iframe { flex-basis: 42%; border-left: 0; border-top: 8px solid #eef2f4; }
+}
+@media (max-width: 760px) {
+  .app { grid-template-columns: minmax(0, 1fr) 120px; }
+  .title { grid-column: 1; }
+  .title h1 { font-size: 18px; }
+  #import { padding: 4px; }
+  .feed, .view { grid-column: 1 / -1; }
+  .view { display: none; }
+  .app.open .feed { display: none; }
+  .app.open .view { display: flex; }
+  #back { display: block; white-space: nowrap; }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="title"><h1 id="title">이웃 새 글</h1></header>
+  <button id="import">피드 가져오기</button>
+  <section class="feed" aria-label="서로이웃 피드">
+    <div class="tools">
+      <div class="top wide"><h2>서로이웃 피드</h2><span><button id="refresh">새로고침</button><button id="add">이웃 관리</button></span></div>
+      <select id="blogSel" aria-label="이웃 선택"></select>
+      <select id="days" aria-label="기간">
+        <option value="1">최근 하루</option><option value="3">최근 3일</option>
+        <option value="7" selected>최근 7일</option><option value="30">최근 30일</option><option value="0">받은 글 전체</option>
+      </select>
+      <input class="wide" id="q" type="search" placeholder="제목·내용 검색" aria-label="제목·내용 검색">
+      <div class="tabs wide" id="tabs"></div>
+    </div>
+    <div id="list"></div>
+    <div id="updated" role="status"></div>
+  </section>
+  <main class="view" aria-label="포스트 내용">
+    <p id="none">왼쪽 피드에서 글을 고르면 여기에 내용이 나옵니다.</p>
+    <div class="head" id="head" hidden></div>
+    <div id="frame" hidden></div>
+  </main>
+</div>
+
+<dialog id="addDlg" class="page" aria-labelledby="addT">
+  <div class="phead"><h2 id="addT">서로이웃 그룹별로 가져오기</h2><button class="primary" id="addDone">피드 보기</button></div>
+  <div class="pbody">
+    <nav class="groups" aria-label="그룹">
+      <div id="groups"></div>
+      <form id="newGroup"><input id="gName" maxlength="30" placeholder="새 그룹 이름" aria-label="새 그룹 이름" autocomplete="off"><button>추가</button></form>
+    </nav>
+    <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
+    <div class="gmain" id="gMain">
+      <div class="gtitle"><h3 id="gTitle"></h3><button class="plain" id="gDel">그룹 삭제</button></div>
+      <ol class="steps">
+        <li><b>네이버에서 이웃 목록 열기</b>
+          <div class="line"><input id="myId" aria-label="내 블로그 아이디" placeholder="내 블로그 아이디" autocomplete="off" spellcheck="false"><button id="openM">모바일 목록</button><button id="openPc">PC 관리</button></div>
+          <p>로그인하라고 나오면 열린 네이버 창에서 로그인하세요.</p>
+        </li>
+        <li><b>이 그룹의 이웃을 복사해 붙여넣기</b>
+          <p>한 번에 다 못 가져와도 됩니다. 나눠서 여러 번 붙여넣으면 계속 쌓이고, 겹치는 이웃은 걸러집니다.</p>
+          <textarea id="addText" aria-label="복사한 이웃 목록" placeholder="여기를 누르고 Ctrl+V. 아이디나 블로그 주소를 직접 적어도 됩니다." spellcheck="false"></textarea>
+          <div class="line"><p id="addCount" role="status"></p><button id="addOk">적은 아이디 추가</button></div>
+        </li>
+      </ol>
+      <div class="gtitle"><h3 id="mTitle"></h3><label><input type="checkbox" id="mAll"> 모두 선택</label>
+        <select id="mMove" aria-label="선택한 이웃 옮기기"></select><button id="mDel">빼기</button></div>
+      <div id="members"></div>
+    </div>
+  </div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.includes('-')) el.setAttribute(k, v); else el[k] = v;
+  }
+  el.append(...kids.filter((k) => k !== null && k !== undefined && k !== ''));
+  return el;
+}
+
+let S = { myId: '', groups: [], neighbors: [], marks: {} };
+const feed = new Map(); // 블로그 아이디 -> 받은 글
+let tab = 'todo', blog = '', current = null, loading = false;
+const PAGE = 150;
+let limit = PAGE;
+let mode = localStorage.getItem('mode') === 'pc' ? 'pc' : 'clean';
+const TABS = { todo: '남음', done: '완료', skip: '넘김' };
+
+async function update(op, args) {
+  try {
+    const r = await fetch('/api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...args }) });
+    if (!r.ok) throw 0;
+    return await r.json();
+  } catch {
+    toast('저장하지 못했어요. 앱이 꺼져 있다면 start.bat을 실행해 주세요.');
+    return null;
+  }
+}
+
+let toastTimer;
+function toast(msg, label, fn) {
+  $('toast').replaceChildren(h('span', {}, msg));
+  if (label) $('toast').append(h('button', { onclick: () => { $('toast').hidden = true; fn(); } }, label));
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 6000);
+}
+
+const status = (p) => S.marks[p.key]?.status || 'todo';
+const groupOf = (id) => S.neighbors.find((n) => n.id === id)?.group || '';
+function allPosts() {
+  const seen = new Set();
+  return S.neighbors.map((n) => feed.get(n.id)).filter(Boolean).flatMap((b) => b.posts.map((p) => ({ ...p, owner: b.id, name: b.name || b.id })))
+    .filter((p) => !seen.has(p.key) && seen.add(p.key))
+    .sort((a, b) => b.date - a.date);
+}
+function inScope() {
+  const days = Number($('days').value), q = $('q').value.trim().toLowerCase();
+  const since = days ? Date.now() - days * 864e5 : 0;
+  return allPosts().filter((p) => p.date >= since && (!q || (p.title + ' ' + p.excerpt).toLowerCase().includes(q)));
+}
+const inSelection = (p) => !blog || p.owner === blog || (blog.startsWith('g:') && groupOf(p.owner) === blog.slice(2));
+const visible = () => inScope().filter((p) => inSelection(p) && status(p) === tab);
+
+function ago(t) {
+  const m = Math.floor((Date.now() - t) / 6e4);
+  if (m < 1) return '방금';
+  if (m < 60) return m + '분 전';
+  if (m < 1440) return Math.floor(m / 60) + '시간 전';
+  if (m < 10080) return Math.floor(m / 1440) + '일 전';
+  return new Date(t).toLocaleDateString('ko-KR');
+}
+
+let blogSig = '';
+function renderBlogSel() {
+  // 목록이 그대로면 다시 만들지 않는다 (펼쳐 둔 선택 상자가 닫히지 않게)
+  const sig = JSON.stringify([S.groups, S.neighbors.map((n) => [n.id, n.name, n.group])]);
+  if (sig !== blogSig) {
+    blogSig = sig;
+    $('blogSel').replaceChildren(h('option', { value: '' }, '담은 이웃 전체'), ...groupList().map((g) => h('optgroup', { label: label(g) },
+      h('option', { value: 'g:' + g }, `${label(g)} 모두`),
+      ...S.neighbors.filter((n) => (n.group || '') === g).map((n) => h('option', { value: n.id }, n.name || n.id)))));
+  }
+  $('blogSel').value = blog;
+  if ($('blogSel').selectedIndex < 0) { blog = ''; $('blogSel').value = ''; }
+}
+function render() {
+  renderBlogSel();
+  const inBlog = inScope().filter(inSelection);
+  $('tabs').replaceChildren(...Object.entries(TABS).map(([k, v]) => h('button', {
+    'aria-pressed': String(tab === k), onclick: () => { tab = k; limit = PAGE; render(); },
+  }, `${v} ${inBlog.filter((p) => status(p) === k).length}`)));
+  const posts = inBlog.filter((p) => status(p) === tab);
+  $('list').replaceChildren(...(posts.length ? posts.slice(0, limit).map(postRow) : [emptyList()]),
+    ...(posts.length > limit ? [h('button', { className: 'more', onclick: () => { limit += PAGE; render(); } }, `${posts.length - limit}개 더 보기`)] : []));
+}
+
+function postRow(p) {
+  return h('button', { className: 'post' + (current?.key === p.key ? ' on' : ''), onclick: () => select(p) },
+    h('span', { className: 'tx' },
+      h('span', { className: 'tt' }, p.title),
+      h('span', { className: 'meta' }, `${p.name}, ${ago(p.date)}`)),
+    p.image ? h('img', { src: p.image, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onerror() { this.remove(); } }) : null);
+}
+
+function emptyList() {
+  if (!S.neighbors.length) return h('div', { className: 'empty' }, h('p', {}, '서로이웃 그룹을 담으면 새 글이 여기에 모입니다.'), h('button', { className: 'primary', onclick: openAdd }, '피드 가져오기'));
+  if (loading && tab === 'todo') return h('div', { className: 'empty' }, '글을 불러오는 중이에요.');
+  return h('div', { className: 'empty' }, tab === 'todo' ? '이 조건에 남은 글이 없어요. 기간을 넓히면 더 볼 수 있습니다.' : '이 조건에 해당하는 글이 없어요.');
+}
+
+function select(p) {
+  current = p;
+  $('app').classList.toggle('open', !!p);
+  render();
+  renderPost();
+}
+
+const postUrl = (p) => `https://blog.naver.com/${p.blogId}/${p.logNo}`;
+function openPost(p) {
+  const w = Math.min(1200, screen.availWidth), left = (screen.availLeft || 0) + screen.availWidth - w;
+  const win = window.open(postUrl(p), 'naver-post', `width=${w},height=${screen.availHeight - 80},left=${left},top=0`);
+  if (win) win.focus(); else toast('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
+}
+
+function renderPost() {
+  const p = current;
+  $('title').textContent = $('title').title = p ? p.title : '이웃 새 글';
+  $('none').hidden = !!p;
+  $('head').hidden = $('frame').hidden = !p;
+  if (!p) return $('frame').replaceChildren();
+  $('head').replaceChildren(
+    h('button', { id: 'back', onclick: () => select(null) }, '목록으로'),
+    h('div', { className: 't meta' }, [p.name, p.category, ago(p.date)].filter(Boolean).join(', ')),
+    h('select', { id: 'mode', 'aria-label': '보기 방식', onchange: (e) => { mode = e.target.value; localStorage.setItem('mode', mode); renderPost(); } },
+      h('option', { value: 'clean', selected: mode === 'clean' }, '글·댓글만'), h('option', { value: 'pc', selected: mode === 'pc' }, 'PC 화면')),
+    h('div', { className: 'acts' },
+      h('button', { className: 'primary', onclick: () => openPost(p) }, '새 창에서 댓글 달기'),
+      ...(status(p) === 'todo'
+        ? [h('button', { onclick: () => mark(p, 'done') }, '완료'), h('button', { className: 'plain', onclick: () => mark(p, 'skip') }, '넘기기')]
+        : [h('button', { onclick: () => mark(p, null) }, '남음으로 되돌리기')])));
+  // 매번 새 iframe을 만들어 '뒤로 가기' 기록이 쌓이지 않게 하고, 안쪽 페이지가 이 화면을 통째로 바꾸지는 못하게 한다
+  const frame = (title, src) => h('iframe', { title, src, sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox' });
+  // PC 페이지에는 블로그 메뉴가 함께 나오므로, 글·댓글만 볼 때는 네이버의 글 전용 화면을 쓴다
+  const q = `blogId=${p.blogId}&logNo=${p.logNo}`;
+  $('frame').replaceChildren(...(mode === 'pc'
+    ? [frame(p.title, postUrl(p))]
+    : [frame(p.title, 'https://m.blog.naver.com/PostView.naver?' + q), frame('댓글', 'https://m.blog.naver.com/CommentList.naver?' + q)]));
+}
+
+function setMark(key, st) {
+  if (st) S.marks[key] = { status: st }; else delete S.marks[key];
+  update('mark', { key, status: st });
+}
+function mark(p, st) {
+  const before = visible(), i = before.findIndex((x) => x.key === p.key), prev = S.marks[p.key]?.status || null;
+  setMark(p.key, st);
+  select(i < 0 ? null : before[i + 1] || before[i - 1] || null);
+  toast(st === 'done' ? '완료로 옮겼어요.' : st === 'skip' ? '넘김으로 옮겼어요.' : '남음으로 되돌렸어요.', '취소', () => { setMark(p.key, prev); select(p); });
+}
+
+let loadRun = 0;
+async function loadFeed(force) {
+  const run = ++loadRun; // 다른 그룹을 고르면 앞서 돌던 확인은 멈춘다
+  const byGroup = blog.startsWith('g:') ? '&group=' + encodeURIComponent(blog.slice(2)) : '';
+  let since = 0, start = 1;
+  loading = true;
+  $('refresh').disabled = true;
+  render();
+  try {
+    for (;;) {
+      const r = await fetch(`/api/feed?since=${since}&start=${start}&force=${force ? 1 : 0}${byGroup}`);
+      if (!r.ok) throw 0;
+      const d = await r.json();
+      if (run !== loadRun) return;
+      for (const b of d.blogs) {
+        feed.set(b.id, b);
+        const n = S.neighbors.find((x) => x.id === b.id);
+        if (n && b.name) n.name = b.name;
+      }
+      since = d.seq;
+      start = 0;
+      loading = d.pending > 0;
+      $('updated').textContent = loading ? `새 글 확인 중 ${d.total - d.pending} / ${d.total}명` : new Date().toLocaleTimeString('ko-KR', { timeStyle: 'short' }) + ' 기준';
+      if (d.blogs.length || !loading) render();
+      if (!loading) break;
+      await new Promise((ok) => setTimeout(ok, 1000));
+      if (run !== loadRun) return;
+    }
+  } catch {
+    if (run !== loadRun) return;
+    loading = false;
+    $('updated').textContent = '불러오지 못했어요';
+    toast('글을 불러오지 못했어요. 앱이 꺼져 있다면 start.bat을 실행해 주세요.');
+    render();
+  }
+  $('refresh').disabled = false;
+}
+
+// ---------- 그룹별 가져오기 ----------
+function extractIds(text) {
+  const ids = [];
+  for (const line of text.split(/[\n,]+/)) {
+    const s = line.trim();
+    if (/^[\w-]{2,40}$/.test(s)) { ids.push(s); continue; }
+    for (const m of s.matchAll(/blogId=([\w-]{2,40})/gi)) ids.push(m[1]);
+    for (const m of s.matchAll(/blog\.naver\.com\/([\w-]{2,40})(?![\w.-])/gi)) ids.push(m[1]);
+    for (const m of s.matchAll(/([\w-]{2,40})\.blog\.me/gi)) ids.push(m[1]);
+  }
+  const seen = new Set();
+  return ids.filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
+}
+let group = null; // 가져오기 페이지에서 보고 있는 그룹
+const picked = new Set();
+const members = () => S.neighbors.filter((n) => (n.group || '') === group);
+const say = (msg) => { $('addCount').textContent = msg; };
+async function reloadState() {
+  try { S = await (await fetch('/api/state')).json(); } catch { toast('목록을 다시 읽지 못했어요. 새로고침해 주세요.'); }
+}
+function groupList() {
+  const loose = S.neighbors.some((n) => !n.group);
+  return loose ? [...S.groups, ''] : S.groups;
+}
+const label = (g) => g || '그룹 없음';
+function openAdd() {
+  picked.clear();
+  const list = groupList();
+  if (blog.startsWith('g:') && list.includes(blog.slice(2))) group = blog.slice(2); // 피드에서 보던 그룹부터
+  else if (!list.includes(group)) group = list[0] ?? null;
+  $('myId').value = S.myId || '';
+  $('addText').value = '';
+  say('');
+  renderGroups();
+  if (!$('addDlg').open) $('addDlg').showModal();
+  $(group === null ? 'gName' : 'addText').focus();
+}
+function renderGroups() {
+  const list = groupList();
+  $('groups').replaceChildren(...list.map((g) => h('button', {
+    'aria-pressed': String(g === group), onclick: () => { group = g; picked.clear(); say(''); renderGroups(); $('addText').focus(); },
+  }, h('span', {}, label(g)), h('span', {}, S.neighbors.filter((n) => (n.group || '') === g).length + '명'))));
+  $('gNone').hidden = group !== null;
+  $('gMain').hidden = group === null;
+  if (group === null) return;
+  const list2 = members();
+  $('gTitle').textContent = label(group);
+  $('gDel').hidden = !group || list2.length > 0;
+  $('mTitle').textContent = `담은 이웃 ${list2.length}명`;
+  $('members').replaceChildren(...list2.map((n) => {
+    const err = feed.get(n.id)?.error;
+    return h('label', { className: 'mem' },
+      h('input', { type: 'checkbox', checked: picked.has(n.id), onchange: (e) => { if (e.target.checked) picked.add(n.id); else picked.delete(n.id); syncPick(); } }),
+      h('span', {}, n.name || n.id, h('small', { className: err ? 'err' : '' }, err || (n.name ? n.id : ''))));
+  }));
+  $('mMove').replaceChildren(h('option', { value: '' }, '다른 그룹으로'), ...S.groups.filter((g) => g !== group).map((g) => h('option', { value: 'g:' + g }, g)));
+  syncPick();
+}
+function syncPick() {
+  const n = members().length;
+  $('mAll').checked = n > 0 && picked.size === n;
+  $('mAll').disabled = !n;
+  $('mMove').disabled = $('mDel').disabled = !picked.size;
+}
+$('mAll').onchange = (e) => { picked.clear(); if (e.target.checked) members().forEach((n) => picked.add(n.id)); renderGroups(); };
+$('mMove').onchange = async (e) => {
+  if (!e.target.value) return;
+  const to = e.target.value.slice(2), ids = [...picked];
+  if (!await update('moveNeighbors', { ids, group: to })) return;
+  picked.clear();
+  await reloadState();
+  renderGroups();
+  say(`${ids.length}명을 ‘${to}’ 그룹으로 옮겼어요.`);
+};
+$('mDel').onclick = async () => {
+  const ids = [...picked], from = group;
+  if (!await update('removeNeighbors', { ids })) return;
+  picked.clear();
+  await reloadState();
+  renderGroups();
+  if (current && ids.includes(current.owner)) select(null);
+  say(`${ids.length}명을 뺐어요.`);
+  $('addCount').append(' ', h('button', { className: 'plain', onclick: () => addIds(ids, from) }, '취소'));
+};
+$('newGroup').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('gName').value.trim();
+  if (!name) return $('gName').focus();
+  $('addText').disabled = true; // 만드는 동안 이전 그룹에 붙여넣어지지 않게
+  const r = await update('addGroup', { name });
+  $('addText').disabled = false;
+  if (!r) return;
+  $('gName').value = '';
+  group = r.name;
+  await reloadState();
+  picked.clear();
+  say('');
+  renderGroups();
+  $(S.myId ? 'addText' : 'myId').focus();
+};
+$('gDel').onclick = async () => {
+  if (!await update('removeGroup', { name: group })) return;
+  if (blog === 'g:' + group) blog = '';
+  await reloadState();
+  group = null;
+  openAdd();
+};
+
+// 로그인은 네이버 창에서만 한다. 이 앱은 비밀번호를 받지 않는다.
+async function openNaver(url, size) {
+  const id = extractIds($('myId').value)[0];
+  if (!id) { say('내 블로그 아이디를 먼저 적어주세요.'); return $('myId').focus(); }
+  $('myId').value = id;
+  const win = window.open(url + id, 'naver-buddy', size);
+  if (win) win.focus(); else say('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
+  if (id !== S.myId && await update('myId', { id })) { await reloadState(); renderGroups(); }
+}
+$('openM').onclick = () => openNaver('https://m.blog.naver.com/BuddyList.naver?blogId=', 'width=560,height=850');
+$('openPc').onclick = () => openNaver('https://admin.blog.naver.com/BuddyListManage.naver?blogId=', 'width=1200,height=850');
+$('myId').onkeydown = (e) => { if (e.key === 'Enter') $('openM').click(); };
+
+async function addIds(ids, to = group) {
+  const r = await update('addNeighbors', { ids, group: to });
+  if (!r) return;
+  await reloadState();
+  renderGroups();
+  say([`‘${label(to)}’에 ${r.added}명을 새로 담았어요.`, r.same && `겹친 ${r.same}명은 건너뛰었어요.`, r.other && `${r.other}명은 이미 다른 그룹에 있어요.`].filter(Boolean).join(' '));
+}
+$('addText').onpaste = (e) => {
+  const html = e.clipboardData.getData('text/html');
+  if (!html) return;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const ids = extractIds([...doc.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).join('\n'));
+  if (ids.length) { e.preventDefault(); addIds(ids); return; }
+  // 링크가 없는 목록을 그대로 넣으면 이웃 이름이 아이디로 잘못 들어갈 수 있다
+  if (html.length < 2000 && !/\n/.test(e.clipboardData.getData('text/plain').trim())) return;
+  e.preventDefault();
+  say('복사한 내용에 블로그 링크가 없어요. 다른 버튼(모바일 목록 / PC 관리)으로 연 화면에서 복사해 보세요.');
+};
+$('addOk').onclick = async () => {
+  const ids = extractIds($('addText').value);
+  if (!ids.length) return say('블로그 아이디나 주소를 찾지 못했어요.');
+  $('addText').value = '';
+  await addIds(ids);
+};
+$('addDone').onclick = () => $('addDlg').close();
+$('addDlg').onclose = () => {
+  blog = group && members().length ? 'g:' + group : '';
+  render();
+  loadFeed();
+};
+
+$('import').onclick = $('add').onclick = openAdd;
+$('refresh').onclick = () => loadFeed(true);
+$('q').oninput = $('days').onchange = () => { limit = PAGE; render(); };
+$('blogSel').onchange = (e) => { blog = e.target.value; limit = PAGE; render(); if (!blog || blog.startsWith('g:')) loadFeed(); };
+
+(async () => {
+  try { S = await (await fetch('/api/state')).json(); } catch { /* loadFeed가 안내한다 */ }
+  loadFeed();
+})();
+</script>
+</body>
+</html>
