@@ -58,6 +58,8 @@ h1, h2, p { margin: 0; }
 .post .tx { flex: 1; min-width: 0; }
 .post .tt { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .post .meta { font-size: 13px; color: var(--blue-sub); }
+.post .cm { margin-left: 8px; color: #fff; }
+.post.on .cm { color: var(--green); }
 .post.on .meta { color: var(--sub); }
 .post img { width: 52px; height: 52px; object-fit: cover; flex: none; }
 .feed .empty { padding: 24px 14px; }
@@ -242,7 +244,7 @@ function resetOld() { old = { id: S.myId, page: 0, posts: [], done: false, busy:
 function myPosts() {
   const b = feed.get(S.myId);
   const byNo = new Map((b?.posts || []).map((p) => [p.logNo, p]));
-  for (const p of old.posts) byNo.set(p.logNo, byNo.has(p.logNo) ? { ...byNo.get(p.logNo), comments: p.comments } : p);
+  for (const p of old.posts) byNo.set(p.logNo, byNo.has(p.logNo) ? { ...byNo.get(p.logNo), comments: p.comments ?? byNo.get(p.logNo).comments } : p);
   return [...byNo.values()].map((p) => ({ ...p, owner: S.myId, name: b?.name || S.myId })).sort((x, y) => y.date - x.date);
 }
 async function loadOlder() {
@@ -335,7 +337,7 @@ function postRow(p) {
   return h('button', { className: 'post' + (current?.key === p.key ? ' on' : ''), onclick: () => select(p) },
     h('span', { className: 'tx' },
       h('span', { className: 'tt' }, p.title),
-      h('span', { className: 'meta' }, `${mine() ? '' : p.name + ', '}${ago(p.date)}${p.comments ? `, 댓글 ${p.comments}` : ''}`)),
+      h('span', { className: 'meta' }, `${mine() ? '' : p.name + ', '}${ago(p.date)}`, typeof p.comments === 'number' ? h('b', { className: 'cm' }, `댓글 ${p.comments}`) : null)),
     p.image ? h('img', { src: p.image, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onerror() { this.remove(); } }) : null);
 }
 
@@ -390,7 +392,7 @@ function renderPost() {
   if (!p) return $('frame').replaceChildren();
   $('head').replaceChildren(
     h('button', { id: 'back', onclick: () => select(null) }, '목록으로'),
-    h('div', { className: 't meta' }, [p.name, p.category, ago(p.date)].filter(Boolean).join(', ')),
+    h('div', { className: 't meta' }, [p.name, p.category, ago(p.date), typeof p.comments === 'number' ? `댓글 ${p.comments}` : ''].filter(Boolean).join(', ')),
     h('select', { id: 'mode', 'aria-label': '보기 방식', onchange: (e) => { mode = e.target.value; localStorage.setItem('mode', mode); renderPost(); } },
       h('option', { value: 'clean', selected: mode === 'clean' }, '글만'), h('option', { value: 'pc', selected: mode === 'pc' }, 'PC 화면')),
     h('div', { className: 'acts' },
@@ -436,7 +438,7 @@ async function loadFeed(force) {
       since = d.seq;
       start = 0;
       loading = d.pending > 0;
-      $('updated').textContent = loading ? `새 글 확인 중 ${d.total - d.pending} / ${d.total}명` : new Date().toLocaleTimeString('ko-KR', { timeStyle: 'short' }) + ' 기준';
+      $('updated').textContent = loading ? `새 글 확인 중 ${d.total - d.pending} / ${d.total}명` : new Date().toLocaleTimeString('ko-KR', { timeStyle: 'short' }) + ' 기준' + (d.countError ? `, 댓글 수를 받지 못했어요 (${d.countError})` : '');
       if (d.blogs.length || !loading) render();
       if (!loading) break;
       await new Promise((ok) => setTimeout(ok, 1000));

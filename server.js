@@ -7,6 +7,7 @@ const { spawn } = require('node:child_process');
 const PORT = Number(process.env.PORT) || 4780;
 const RSS_BASE = process.env.RSS_BASE || 'https://rss.blog.naver.com';
 const LIST_BASE = process.env.LIST_BASE || 'https://blog.naver.com';
+const COUNT_BASE = process.env.COUNT_BASE || 'https://m.blog.naver.com';
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
 const CACHE_MS = 5 * 60 * 1000;
 const ID_RE = /^[a-z0-9_-]{2,40}$/i;
@@ -66,6 +67,34 @@ function parseRss(xml) {
   return { name: decode(tag(head, 'title')).trim(), posts };
 }
 
+// ---------- 댓글 수 ----------
+// RSS에는 댓글 수가 없어 네이버 글 목록에서 받는다 (공식 API가 아니라 막히거나 바뀔 수 있다)
+let countError = '';
+let countPausedUntil = 0;
+const toCount = (v) => (/^\d+$/.test(String(v ?? '')) ? Number(v) : null);
+async function mobileCounts(id, page) {
+  const res = await fetch(`${COUNT_BASE}/api/blogs/${id}/post-list?categoryNo=0&itemCount=30&page=${page}`, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error('응답 ' + res.status);
+  const data = await res.json();
+  const items = data.result?.items ?? data.items;
+  if (!Array.isArray(items)) throw new Error('목록 없음');
+  return new Map(items.map((p) => [String(p.logNo), toCount(p.commentCnt ?? p.commentCount)]));
+}
+// 받지 못하면 빈 Map. 계속 실패하면 10분 쉬어서 쓸데없는 요청을 보내지 않는다
+async function readCounts(id, page) {
+  if (Date.now() < countPausedUntil) return new Map();
+  try {
+    const map = await mobileCounts(id, page);
+    if (map.size && ![...map.values()].some((n) => n !== null)) throw new Error('댓글 수가 비어 있음');
+    countError = '';
+    return map;
+  } catch (e) {
+    countError = e.name === 'TimeoutError' ? '응답이 늦음' : e.name === 'SyntaxError' ? '형식이 다름' : e.message;
+    countPausedUntil = Date.now() + 10 * 60 * 1000;
+    return new Map();
+  }
+}
+
 // 이웃이 많아도 기다리지 않도록, 뒤에서 차례로 받고 화면에는 받은 만큼 먼저 보낸다
 const feed = new Map(); // 블로그 아이디 -> { seq, at, value }
 let queue = [];
@@ -82,8 +111,15 @@ async function fetchBlog(id) {
     const res = await fetch(`${RSS_BASE}/${id}.xml`, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error(`네이버 응답 오류 (${res.status})`);
     const { name, posts } = parseRss(await res.text());
+    const isMine = id === state.myId;
+    const list = posts.slice(0, isMine ? 50 : 15);
+    // 댓글 수는 내 글에만 필요하다
+    for (let page = 1; isMine && list.length && page <= (list.length > 30 ? 2 : 1); page++) {
+      const counts = await readCounts(list[0].blogId, page);
+      for (const p of list) if (counts.has(p.logNo)) p.comments = counts.get(p.logNo);
+    }
     return name
-      ? { id, name, posts: posts.slice(0, id === state.myId ? 50 : 15), error: '' }
+      ? { id, name, posts: list, error: '' }
       : { id, name: '', posts: [], error: 'RSS를 공개하지 않았거나 없는 블로그예요' };
   } catch (e) {
     const why = e.name === 'TimeoutError' ? '응답이 너무 늦어요' : e.message.startsWith('네이버') ? e.message : '연결하지 못했어요';
@@ -108,6 +144,7 @@ function pump() {
 function readFeed({ mine, group, since, start, force }) {
   const ids = mine ? [state.myId].filter(Boolean) : state.neighbors.filter((n) => group === null || (n.group || '') === group).map((n) => n.id);
   if (start) {
+    if (force && mine) countPausedUntil = 0;
     const stale = ids.filter((id) => {
       const f = feed.get(id);
       const keep = f?.value.failed || force ? 30 * 1000 : CACHE_MS;
@@ -120,7 +157,7 @@ function readFeed({ mine, group, since, start, force }) {
   const waiting = new Set([...queue, ...active]);
   return {
     blogs: ids.map((id) => feed.get(id)).filter((f) => f && f.seq > since).map((f) => f.value),
-    seq, total: ids.length, pending: ids.filter((id) => waiting.has(id)).length,
+    countError: mine ? countError : '', seq, total: ids.length, pending: ids.filter((id) => waiting.has(id)).length,
   };
 }
 
@@ -152,8 +189,12 @@ async function myPosts(page) {
   const posts = data.postList.filter((p) => /^\d+$/.test(p.logNo)).map((p) => ({
     key: `${id}/${p.logNo}`, blogId: id, logNo: String(p.logNo), title: listTitle(p.title).trim() || '(제목 없음)',
     category: '', excerpt: '', image: '', date: listDate(String(p.addDate || '')),
-    comments: /^\d+$/.test(p.commentCount) ? Number(p.commentCount) : null,
+    comments: toCount(p.commentCount),
   }));
+  if (posts.some((p) => p.comments === null)) {
+    const counts = await readCounts(id, page);
+    for (const p of posts) p.comments ??= counts.get(p.logNo) ?? null;
+  }
   const total = Number(data.totalCount) || 0;
   return { id, posts, done: !posts.length || (total ? page * size >= total : posts.length < size) };
 }
