@@ -36,7 +36,9 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 
 **실패**가 나오면 원래 IIS 설정으로 되돌려집니다. 1, 2단계가 끝났는지 확인하고 다시 실행하세요.
 
-연결할 때 화면 파일이 IIS 폴더(보통 `C:\inetpub\wwwroot\FriendPost`)로 복사됩니다. 새 버전을 받거나 `public` 폴더를 고친 뒤에는 `iis-connect.bat`을 다시 실행해야 반영됩니다.
+연결할 때 화면 파일이 IIS 폴더(보통 `C:\inetpub\wwwroot\FriendPost`)로 복사됩니다. 새 버전은 설정 창의 **업데이트** 버튼(또는 `update.bat`)으로 받습니다. GitHub에서 최신 소스를 받은 뒤 `iis-connect.bat`까지 이어서 실행합니다. `git clone`으로 받은 폴더에서만 되고, 커밋하지 않은 수정이 있으면 덮어쓰지 않고 멈춥니다.
+
+`public` 폴더를 직접 고쳤거나 ZIP으로 새로 받았거나 폴더를 옮겼다면 `iis-connect.bat`을 다시 실행하세요.
 
 ## 처음 사용하기
 
@@ -54,6 +56,7 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 - `public/index.html`: 화면
 - `public/data.js`: 네이버 글 받기와 이웃 목록 저장
 - `iis-connect.ps1`: 화면 파일을 IIS에 복사하고, 네이버 주소 세 개(RSS, 글 목록, 댓글 수)를 이 PC의 `localhost`에만 연결
+- `update.ps1`: GitHub에서 최신 소스를 받고 `iis-connect.bat` 실행
 
 이웃 목록과 완료 표시는 쓰는 브라우저(localStorage)에만 저장됩니다. 다른 브라우저나 PC로 옮기려면 설정의 백업 저장·불러오기를 씁니다.
 

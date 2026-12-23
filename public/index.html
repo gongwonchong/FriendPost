@@ -222,6 +222,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
           <label><input type="radio" name="theme" value="dark">다크</label>
         </div>
       </section>
+      <section class="backup"><h3>업데이트</h3><p id="upInfo" role="status">GitHub에서 최신 소스를 받아 localhost에 반영합니다.</p><button id="upRun">업데이트</button></section>
       <section class="backup"><h3>백업</h3><p>이웃 목록은 이 브라우저에만 저장됩니다.</p><button id="bSave">백업 저장</button><button id="bLoad">백업 불러오기</button><input type="file" id="bFile" accept=".json,application/json" hidden></section>
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
@@ -711,6 +712,26 @@ $('addOk').onclick = async () => {
   await addIds(ids);
 };
 $('themes').onchange = (e) => { localStorage.setItem('theme', e.target.value); applyTheme(); };
+// 업데이트: iis-connect.bat이 등록해 둔 주소로 update.bat을 실행하고, 화면 파일이 바뀌면 새로 연다
+const served = () => Promise.all(['/', '/data.js'].map((u) => fetch(u, { cache: 'no-store' }).then((r) => { if (!r.ok) throw Error(r.status); return r.text(); }))).then((t) => t.join('\n'));
+$('upRun').onclick = async () => {
+  const info = $('upInfo');
+  $('upRun').disabled = true;
+  try {
+    const before = await served();
+    location.href = 'friendpost-update:run';
+    info.textContent = '브라우저와 Windows가 물으면 허용해 주세요. 새 화면이 있으면 자동으로 다시 열립니다.';
+    for (const end = Date.now() + 90000; Date.now() < end;) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const now = await served().catch(() => before); // 반영하는 동안 IIS가 잠깐 응답하지 않을 수 있다
+      if (now === before) continue;
+      await new Promise((r) => setTimeout(r, 1500)); // 나머지 파일까지 복사되기를 기다린다
+      return location.reload();
+    }
+    info.textContent = '바뀐 화면이 없어요. 검은 창에 완료가 나왔다면 이미 최신이고, 실패가 나왔다면 거기 적힌 이유를 확인해 주세요.';
+  } catch { info.textContent = 'localhost가 응답하지 않아요. update.bat을 직접 실행해 주세요.'; }
+  $('upRun').disabled = false;
+};
 $('bSave').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(api.state(), null, 2)], { type: 'application/json' }));
   h('a', { href: url, download: `이웃목록-${new Date().toLocaleDateString('sv-SE')}.json` }).click();

@@ -1,7 +1,7 @@
 ﻿# IIS만으로 http://localhost 에서 이웃 새 글을 엽니다. 되돌리기: -Remove
 # 화면 파일을 IIS 사이트의 FriendPost 폴더에 복사하고, 네이버 주소 세 개만 대신 받아 줍니다(ARR).
 # -TestFile 은 IIS를 건드리지 않고 지정한 web.config 파일만 고쳐 보는 점검용입니다.
-param([switch]$Remove, [string]$TestFile)
+param([switch]$Remove, [string]$TestFile, [switch]$Elevated)
 $ErrorActionPreference = 'Stop'
 $RulePrefix = 'NeighborFeed-'
 $VDir = 'FriendPost'
@@ -54,6 +54,17 @@ function Set-AppFiles([string]$Root, [bool]$Delete) {
   if ($Delete -and (Test-Path -LiteralPath $to) -and -not (Get-ChildItem -LiteralPath $to -Force)) { Remove-Item -LiteralPath $to }
 }
 
+# 설정 창의 업데이트 버튼이 여는 주소(friendpost-update:)를 현재 Windows 사용자에게 등록하거나 지운다.
+# 주소에 붙은 내용은 넘기지 않으므로, 어디서 열든 정해진 bat 파일을 실행하는 것 말고는 할 수 없다.
+function Set-UpdateLink([string]$Scheme, [string]$Bat, [bool]$Delete) {
+  $key = "HKCU:\Software\Classes\$Scheme"
+  if ($Delete) { if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse }; return }
+  New-Item -Path "$key\shell\open\command" -Force | Out-Null
+  Set-Item -LiteralPath $key -Value 'URL:FriendPost update'
+  New-ItemProperty -LiteralPath $key -Name 'URL Protocol' -Value '' -Force | Out-Null
+  Set-Item -LiteralPath "$key\shell\open\command" -Value "`"$Bat`""
+}
+
 function Get-Page([string]$Path) {
   try { $r = Invoke-WebRequest "http://localhost$Path" -UseBasicParsing -TimeoutSec 25; $text = if ($r.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($r.Content) } else { [string]$r.Content }; return @{ Code = [int]$r.StatusCode; Text = $text } }
   catch { $c = 0; if ($_.Exception.Response) { $c = [int]$_.Exception.Response.StatusCode }; return @{ Code = $c; Text = '' } }
@@ -61,9 +72,15 @@ function Get-Page([string]$Path) {
 
 if ($TestFile) { Set-AppFiles (Split-Path $TestFile) $Remove.IsPresent; Edit-WebConfig $TestFile $Remove.IsPresent; return }
 
+# 관리자 창은 다른 계정일 수 있으므로, 권한을 올리기 전에 지금 사용자에게 등록한다
+if (-not $Elevated) {
+  try { Set-UpdateLink 'friendpost-update' (Join-Path $PSScriptRoot 'update.bat') $Remove.IsPresent }
+  catch { Write-Host "업데이트 버튼을 등록하지 못했습니다: $($_.Exception.Message)" -ForegroundColor Yellow }
+}
+
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
-  $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+  $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Elevated"
   if ($Remove) { $argLine += ' -Remove' }
   Start-Process powershell.exe -Verb RunAs -ArgumentList $argLine
   return
