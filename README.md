@@ -27,7 +27,7 @@ GitHub에서 **Code → Download ZIP**으로 받아 압축을 풀거나, 아래�
 git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 ```
 
-폴더는 `C:\FriendPost`처럼 C 드라이브 바로 아래에 두세요. 바탕 화면이나 문서 폴더에 두면 IIS가 파일을 읽지 못할 수 있습니다. 연결한 뒤 폴더를 옮기려면 먼저 `iis-disconnect.bat`을 실행하고, 옮긴 자리에서 다시 연결합니다.
+폴더는 어디에 두어도 됩니다.
 
 ### 4. localhost에 연결하기
 
@@ -35,6 +35,8 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 2. 창에 **완료**가 나오면 브라우저 주소창에 `localhost`를 입력합니다.
 
 **실패**가 나오면 원래 IIS 설정으로 되돌려집니다. 1, 2단계가 끝났는지 확인하고 다시 실행하세요.
+
+연결할 때 화면 파일이 IIS 폴더(보통 `C:\inetpub\wwwroot\FriendPost`)로 복사됩니다. 새 버전을 받거나 `public` 폴더를 고친 뒤에는 `iis-connect.bat`을 다시 실행해야 반영됩니다.
 
 ## 처음 사용하기
 
@@ -51,8 +53,7 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 
 - `public/index.html`: 화면
 - `public/data.js`: 네이버 글 받기와 이웃 목록 저장
-- `iis-connect.ps1`: `public` 폴더와 네이버 주소 세 개(RSS, 글 목록, 댓글 수)를 이 PC의 `localhost`에만 연결
-- `server.js`: IIS 대신 쓰는 작은 Node.js 서버
+- `iis-connect.ps1`: 화면 파일을 IIS에 복사하고, 네이버 주소 세 개(RSS, 글 목록, 댓글 수)를 이 PC의 `localhost`에만 연결
 
 이웃 목록과 완료 표시는 쓰는 브라우저(localStorage)에만 저장됩니다. 다른 브라우저나 PC로 옮기려면 이웃 관리 화면의 백업 저장·불러오기를 씁니다.
 

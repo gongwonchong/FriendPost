@@ -1,11 +1,10 @@
 ﻿# IIS만으로 http://localhost 에서 이웃 새 글을 엽니다. 되돌리기: -Remove
-# 화면은 public 폴더를 그대로 보여주고, 네이버 주소 세 개만 대신 받아 줍니다(ARR).
+# 화면 파일을 IIS 사이트의 FriendPost 폴더에 복사하고, 네이버 주소 세 개만 대신 받아 줍니다(ARR).
 # -TestFile 은 IIS를 건드리지 않고 지정한 web.config 파일만 고쳐 보는 점검용입니다.
 param([switch]$Remove, [string]$TestFile)
 $ErrorActionPreference = 'Stop'
 $RulePrefix = 'NeighborFeed-'
 $VDir = 'FriendPost'
-$Public = Join-Path $PSScriptRoot 'public'
 $Id = '([a-z0-9_-]{2,40})'
 $Rules = @(
   @('page',  '^$', "/$VDir/index.html"),
@@ -41,12 +40,26 @@ function Edit-WebConfig([string]$File, [bool]$Delete) {
   $xml.Save($File)
 }
 
+# 화면 파일 두 개를 사이트 폴더 안 FriendPost에 넣거나 뺀다. 다른 파일은 건드리지 않는다.
+function Set-AppFiles([string]$Root, [bool]$Delete) {
+  $to = Join-Path $Root $VDir
+  $page = Join-Path $to 'index.html'
+  if ((Test-Path -LiteralPath $page) -and -not (Select-String -LiteralPath $page -SimpleMatch 'data.js' -Quiet)) { throw "이 앱의 것이 아닌 파일이 있습니다: $page" }
+  if (-not $Delete) { New-Item -ItemType Directory -Force -Path $to | Out-Null }
+  foreach ($name in 'index.html', 'data.js') {
+    $target = Join-Path $to $name
+    if (-not $Delete) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "public\$name") $target -Force }
+    elseif (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target }
+  }
+  if ($Delete -and (Test-Path -LiteralPath $to) -and -not (Get-ChildItem -LiteralPath $to -Force)) { Remove-Item -LiteralPath $to }
+}
+
 function Get-Page([string]$Path) {
-  try { $r = Invoke-WebRequest "http://localhost$Path" -UseBasicParsing -TimeoutSec 25; return @{ Code = [int]$r.StatusCode; Text = [string]$r.Content } }
+  try { $r = Invoke-WebRequest "http://localhost$Path" -UseBasicParsing -TimeoutSec 25; $text = if ($r.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($r.Content) } else { [string]$r.Content }; return @{ Code = [int]$r.StatusCode; Text = $text } }
   catch { $c = 0; if ($_.Exception.Response) { $c = [int]$_.Exception.Response.StatusCode }; return @{ Code = $c; Text = '' } }
 }
 
-if ($TestFile) { Edit-WebConfig $TestFile $Remove.IsPresent; return }
+if ($TestFile) { Set-AppFiles (Split-Path $TestFile) $Remove.IsPresent; Edit-WebConfig $TestFile $Remove.IsPresent; return }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
@@ -60,12 +73,9 @@ try {
   Import-Module WebAdministration
   $site = Get-Website | Where-Object { $_.State -eq 'Started' -and ($_.bindings.Collection | Where-Object { $_.protocol -eq 'http' -and $_.bindingInformation -match ':80:(localhost)?$' }) } | Select-Object -First 1
   if (-not $site) { throw '80번 포트를 쓰는 IIS 사이트를 찾지 못했습니다.' }
-  $file = Join-Path ([Environment]::ExpandEnvironmentVariables($site.physicalPath)) 'web.config'
+  $root = [Environment]::ExpandEnvironmentVariables($site.physicalPath)
+  $file = Join-Path $root 'web.config'
   Write-Host "대상 사이트: $($site.Name) ($file)"
-  $appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
-  $vdirName = "$($site.Name)/$VDir"
-  $vdirPath = & $appcmd list vdir $vdirName /text:physicalPath
-  if ($vdirPath -and $vdirPath -ne $Public) { throw "IIS에 이미 다른 $VDir 폴더가 있습니다: $vdirPath" }
 
   $had = Test-Path -LiteralPath $file
   $backup = "$file.backup-$(Get-Date -Format yyyyMMdd-HHmmss)"
@@ -75,18 +85,15 @@ try {
   $flag = Join-Path $PSScriptRoot '.iis-proxy-enabled-by-app'
   if ($Remove) {
     Edit-WebConfig $file $true
-    if ($vdirPath) { & $appcmd delete vdir $vdirName | Out-Null } # IIS 설정만 지운다. 파일은 그대로다
+    Set-AppFiles $root $true
     if (Test-Path -LiteralPath $flag) { Set-WebConfigurationProperty @proxy -Value $false; Remove-Item -LiteralPath $flag }
     Write-Host '연결을 해제했습니다.'
   } else {
     $wasOn = (Get-WebConfigurationProperty @proxy).Value
     try {
       if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $true; Set-Content -LiteralPath $flag '1' }
-      if (-not $vdirPath) {
-        & $appcmd add vdir "/app.name:$($site.Name)/" "/path:/$VDir" "/physicalPath:$Public" | Out-Null
-        if ($LASTEXITCODE) { throw 'IIS에 화면 폴더를 등록하지 못했습니다.' }
-        $added = $true
-      }
+      $existed = Test-Path -LiteralPath (Join-Path $root "$VDir\index.html")
+      Set-AppFiles $root $false
       Edit-WebConfig $file $false
       # 실제로 열리는지 확인하고, 하나라도 안 되면 아래에서 원래대로 되돌린다
       Start-Sleep -Seconds 1
@@ -94,18 +101,19 @@ try {
       if ($page.Code -ne 200 -or $page.Text -notmatch 'data\.js') { throw "화면이 열리지 않습니다 (코드 $($page.Code))." }
       $data = Get-Page '/data.js'
       if ($data.Code -ne 200) { throw "data.js가 열리지 않습니다 (코드 $($data.Code))." }
-      $testId = 'naver_diary'
+      $testId = ''
       $dataFile = Join-Path $PSScriptRoot 'data.json'
       if (Test-Path -LiteralPath $dataFile) { $my = (Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 | ConvertFrom-Json).myId; if ($my) { $testId = $my } }
+      if (-not $testId) { $testId = Read-Host '확인에 쓸 네이버 블로그 아이디(내 블로그)를 적어 주세요' }
       $rss = Get-Page "/naver/rss/$testId.xml"
       if ($rss.Code -ne 200 -or $rss.Text -notmatch '<rss') { throw "IIS가 네이버 글을 받아 오지 못합니다 (코드 $($rss.Code))." }
       $list = Get-Page "/naver/list/$testId/1"
       if ($list.Code -eq 200 -and $list.Text -match 'postList') { Write-Host '확인: 화면, 네이버 글, 오래된 글과 댓글 수 모두 됩니다.' }
       else { Write-Host "확인: 화면과 네이버 글은 됩니다. 오래된 글과 댓글 수는 안 됩니다 (코드 $($list.Code))." -ForegroundColor Yellow }
-      Write-Host '완료: 이제 Node.js 없이 주소창에 localhost 만 치면 됩니다.' -ForegroundColor Green
+      Write-Host '완료: 주소창에 localhost 만 치면 됩니다.' -ForegroundColor Green
     } catch {
       if ($had) { Copy-Item -LiteralPath $backup $file -Force } elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
-      if ($added) { & $appcmd delete vdir $vdirName | Out-Null }
+      if (-not $existed) { Set-AppFiles $root $true }
       if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $false; Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue }
       Write-Host '문제가 생겨 원래 설정으로 되돌렸습니다.'
       throw
