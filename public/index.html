@@ -425,7 +425,9 @@ function renderSide() { $('side').hidden = !(sideOpen && current); }
 function dock(el, url, name) {
   const r = el.getBoundingClientRect();
   const edge = Math.max(0, (outerWidth - innerWidth) / 2);
-  const left = Math.round(screenX + edge + r.left + 8), top = Math.round(screenY + (outerHeight - innerHeight - edge) + r.top);
+  // 화면 안쪽의 위치를 파이어폭스는 직접 알려주고, 다른 브라우저는 창 크기로 계산한다
+  const x = window.mozInnerScreenX ?? screenX + edge, y = window.mozInnerScreenY ?? screenY + outerHeight - innerHeight - edge;
+  const left = Math.round(x + r.left + 8), top = Math.round(y + r.top);
   // 새 창에도 제목·주소 줄이 있어서 그만큼 높이를 줄인다
   const size = `width=${Math.max(360, Math.round(r.width - 24))},height=${Math.max(400, Math.round(r.height - 70))}`;
   const win = window.open(url, name, `${size},left=${left},top=${top}`);
