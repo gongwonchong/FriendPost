@@ -1,8 +1,19 @@
-﻿# http://localhost 를 이웃 새 글 앱(4780번)으로 연결합니다. 되돌리기: -Remove
+﻿# IIS만으로 http://localhost 에서 이웃 새 글을 엽니다. 되돌리기: -Remove
+# 화면은 public 폴더를 그대로 보여주고, 네이버 주소 세 개만 대신 받아 줍니다(ARR).
 # -TestFile 은 IIS를 건드리지 않고 지정한 web.config 파일만 고쳐 보는 점검용입니다.
 param([switch]$Remove, [string]$TestFile)
 $ErrorActionPreference = 'Stop'
-$RuleName = 'NeighborFeed-localhost'
+$RulePrefix = 'NeighborFeed-'
+$VDir = 'FriendPost'
+$Public = Join-Path $PSScriptRoot 'public'
+$Id = '([a-z0-9_-]{2,40})'
+$Rules = @(
+  @('page',  '^$', "/$VDir/index.html"),
+  @('data',  '^data\.js$', "/$VDir/data.js"),
+  @('rss',   "^naver/rss/$Id\.xml$", 'https://rss.blog.naver.com/{R:1}.xml'),
+  @('list',  "^naver/list/$Id/(\d{1,4})$", 'https://blog.naver.com/PostTitleListAsync.naver?blogId={R:1}&viewdate=&currentPage={R:2}&categoryNo=0&parentCategoryNo=0&countPerPage=30'),
+  @('count', "^naver/count/$Id/(\d{1,4})$", 'https://m.blog.naver.com/api/blogs/{R:1}/post-list?categoryNo=0&itemCount=30&page={R:2}')
+)
 
 function Edit-WebConfig([string]$File, [bool]$Delete) {
   $xml = New-Object System.Xml.XmlDocument
@@ -13,17 +24,26 @@ function Edit-WebConfig([string]$File, [bool]$Delete) {
     if (-not $next) { $next = $node.AppendChild($xml.CreateElement($name)) }
     $node = $next
   }
-  $old = $node.SelectSingleNode("rule[@name='$RuleName']")
-  if ($old) { [void]$node.RemoveChild($old) }
+  # 예전 버전(4780번으로 넘기던 규칙)도 이름이 같은 머리말이라 함께 지워진다
+  foreach ($old in @($node.SelectNodes("rule[starts-with(@name,'$RulePrefix')]"))) { [void]$node.RemoveChild($old) }
   if (-not $Delete) {
-    # 이 PC에서 localhost로 들어온 요청만 넘긴다. 다른 기기의 접속은 원래 IIS 페이지로 간다.
-    $part = $xml.CreateDocumentFragment()
-    $part.InnerXml = @"
-<rule name="$RuleName" stopProcessing="true"><match url="(.*)" /><conditions logicalGrouping="MatchAll"><add input="{HTTP_HOST}" pattern="^localhost$" /><add input="{REMOTE_ADDR}" pattern="^(127\.0\.0\.1|::1)$" /></conditions><action type="Rewrite" url="http://127.0.0.1:4780/{R:1}" /></rule>
-"@
-    [void]$node.PrependChild($part)
+    # 이 PC에서 localhost로 들어온 GET 요청만 처리한다. 다른 기기의 접속과 나머지 주소는 원래 IIS 그대로다.
+    $last = $null
+    foreach ($r in $Rules) {
+      $part = $xml.CreateDocumentFragment()
+      $to = [Security.SecurityElement]::Escape($r[2])
+      $part.InnerXml = "<rule name=`"$RulePrefix$($r[0])`" stopProcessing=`"true`"><match url=`"$($r[1])`" /><conditions logicalGrouping=`"MatchAll`"><add input=`"{HTTP_HOST}`" pattern=`"^localhost$`" /><add input=`"{REMOTE_ADDR}`" pattern=`"^(127\.0\.0\.1|::1)$`" /><add input=`"{REQUEST_METHOD}`" pattern=`"^GET$`" /></conditions><action type=`"Rewrite`" url=`"$to`" appendQueryString=`"false`" /></rule>"
+      $rule = $part.FirstChild
+      if ($last) { [void]$node.InsertAfter($rule, $last) } else { [void]$node.PrependChild($rule) }
+      $last = $rule
+    }
   }
   $xml.Save($File)
+}
+
+function Get-Page([string]$Path) {
+  try { $r = Invoke-WebRequest "http://localhost$Path" -UseBasicParsing -TimeoutSec 25; return @{ Code = [int]$r.StatusCode; Text = [string]$r.Content } }
+  catch { $c = 0; if ($_.Exception.Response) { $c = [int]$_.Exception.Response.StatusCode }; return @{ Code = $c; Text = '' } }
 }
 
 if ($TestFile) { Edit-WebConfig $TestFile $Remove.IsPresent; return }
@@ -42,6 +62,10 @@ try {
   if (-not $site) { throw '80번 포트를 쓰는 IIS 사이트를 찾지 못했습니다.' }
   $file = Join-Path ([Environment]::ExpandEnvironmentVariables($site.physicalPath)) 'web.config'
   Write-Host "대상 사이트: $($site.Name) ($file)"
+  $appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
+  $vdirName = "$($site.Name)/$VDir"
+  $vdirPath = & $appcmd list vdir $vdirName /text:physicalPath
+  if ($vdirPath -and $vdirPath -ne $Public) { throw "IIS에 이미 다른 $VDir 폴더가 있습니다: $vdirPath" }
 
   $had = Test-Path -LiteralPath $file
   $backup = "$file.backup-$(Get-Date -Format yyyyMMdd-HHmmss)"
@@ -51,22 +75,37 @@ try {
   $flag = Join-Path $PSScriptRoot '.iis-proxy-enabled-by-app'
   if ($Remove) {
     Edit-WebConfig $file $true
+    if ($vdirPath) { & $appcmd delete vdir $vdirName | Out-Null } # IIS 설정만 지운다. 파일은 그대로다
     if (Test-Path -LiteralPath $flag) { Set-WebConfigurationProperty @proxy -Value $false; Remove-Item -LiteralPath $flag }
     Write-Host '연결을 해제했습니다.'
   } else {
     $wasOn = (Get-WebConfigurationProperty @proxy).Value
     try {
       if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $true; Set-Content -LiteralPath $flag '1' }
+      if (-not $vdirPath) {
+        & $appcmd add vdir "/app.name:$($site.Name)/" "/path:/$VDir" "/physicalPath:$Public" | Out-Null
+        if ($LASTEXITCODE) { throw 'IIS에 화면 폴더를 등록하지 못했습니다.' }
+        $added = $true
+      }
       Edit-WebConfig $file $false
-      # 앱이 꺼져 있으면 502가 정상이므로, 설정 오류(500)만 실패로 본다
-      $code = 0
-      try { $code = [int](Invoke-WebRequest http://localhost/ -UseBasicParsing -TimeoutSec 15).StatusCode }
-      catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
-      if ($code -notin 200, 502) { throw "IIS 응답이 이상합니다 (코드 $code)." }
-      if ($code -eq 200) { Write-Host '완료: 주소창에 localhost 를 입력하세요.' }
-      else { Write-Host '연결은 됐지만 앱이 꺼져 있습니다. start.bat을 실행한 뒤 localhost 를 여세요.' }
+      # 실제로 열리는지 확인하고, 하나라도 안 되면 아래에서 원래대로 되돌린다
+      Start-Sleep -Seconds 1
+      $page = Get-Page '/'
+      if ($page.Code -ne 200 -or $page.Text -notmatch 'data\.js') { throw "화면이 열리지 않습니다 (코드 $($page.Code))." }
+      $data = Get-Page '/data.js'
+      if ($data.Code -ne 200) { throw "data.js가 열리지 않습니다 (코드 $($data.Code))." }
+      $testId = 'naver_diary'
+      $dataFile = Join-Path $PSScriptRoot 'data.json'
+      if (Test-Path -LiteralPath $dataFile) { $my = (Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 | ConvertFrom-Json).myId; if ($my) { $testId = $my } }
+      $rss = Get-Page "/naver/rss/$testId.xml"
+      if ($rss.Code -ne 200 -or $rss.Text -notmatch '<rss') { throw "IIS가 네이버 글을 받아 오지 못합니다 (코드 $($rss.Code))." }
+      $list = Get-Page "/naver/list/$testId/1"
+      if ($list.Code -eq 200 -and $list.Text -match 'postList') { Write-Host '확인: 화면, 네이버 글, 오래된 글과 댓글 수 모두 됩니다.' }
+      else { Write-Host "확인: 화면과 네이버 글은 됩니다. 오래된 글과 댓글 수는 안 됩니다 (코드 $($list.Code))." -ForegroundColor Yellow }
+      Write-Host '완료: 이제 Node.js 없이 주소창에 localhost 만 치면 됩니다.' -ForegroundColor Green
     } catch {
       if ($had) { Copy-Item -LiteralPath $backup $file -Force } elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+      if ($added) { & $appcmd delete vdir $vdirName | Out-Null }
       if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $false; Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue }
       Write-Host '문제가 생겨 원래 설정으로 되돌렸습니다.'
       throw

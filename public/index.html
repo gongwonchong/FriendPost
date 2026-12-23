@@ -128,6 +128,8 @@ dialog.page[open] { display: flex; flex-direction: column; }
   .app.open .view { display: flex; }
   #back { display: block; white-space: nowrap; }
 }
+.backup { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.backup p { width: 100%; margin: 0; font-size: 13px; color: #59636e; }
 </style>
 </head>
 <body>
@@ -174,6 +176,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
     <nav class="groups" aria-label="그룹">
       <div id="groups"></div>
       <form id="newGroup"><input id="gName" maxlength="30" placeholder="새 그룹 이름" aria-label="새 그룹 이름" autocomplete="off"><button>추가</button></form>
+      <div class="backup"><p>이웃 목록은 이 브라우저에만 저장됩니다.</p><button id="bSave">백업 저장</button><button id="bLoad">백업 불러오기</button><input type="file" id="bFile" accept=".json,application/json" hidden></div>
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
     <div class="gmain" id="gMain">
@@ -197,6 +200,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
 </dialog>
 <div id="toast" role="status" hidden></div>
 
+<script src="data.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 function h(tag, props = {}, ...kids) {
@@ -218,11 +222,9 @@ const TABS = { todo: '남음', done: '완료', skip: '넘김' };
 
 async function update(op, args) {
   try {
-    const r = await fetch('/api/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...args }) });
-    if (!r.ok) throw 0;
-    return await r.json();
+    return api.update(op, args);
   } catch {
-    toast('저장하지 못했어요. 앱이 꺼져 있다면 start.bat을 실행해 주세요.');
+    toast('저장하지 못했어요. 브라우저의 저장 공간이 막혀 있는지 확인해 주세요.');
     return null;
   }
 }
@@ -258,9 +260,7 @@ async function loadOlder() {
   try {
     // 앞쪽 목록은 최근 글과 겹치므로, 새로 보일 글이 나올 때까지 넘긴다
     do {
-      const r = await fetch('/api/myposts?page=' + (o.page + 1));
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error);
+      const d = await api.myPosts(o.page + 1);
       if (o !== old) return;
       o.page++;
       o.posts.push(...d.posts);
@@ -346,7 +346,7 @@ function emptyList() {
     if (!S.myId) return h('div', { className: 'empty' }, h('p', {}, '내 블로그 아이디를 먼저 적어주세요.'), h('button', { className: 'primary', onclick: openAdd }, '아이디 적기'));
     return h('div', { className: 'empty' }, loading ? '글을 불러오는 중이에요.' : feed.get(S.myId)?.error || '글이 없어요.');
   }
-  if (!S.neighbors.length) return h('div', { className: 'empty' }, h('p', {}, '서로이웃 그룹을 담으면 새 글이 여기에 모입니다.'), h('button', { className: 'primary', onclick: openAdd }, '피드 가져오기'));
+  if (!S.neighbors.length) return h('div', { className: 'empty' }, h('p', {}, '서로이웃 그룹을 담으면 새 글이 여기에 모입니다.'), h('button', { className: 'primary', onclick: openAdd }, '피드 가져오기'), h('button', { onclick: () => $('bLoad').click() }, '백업 불러오기'));
   if (loading && tab === 'todo') return h('div', { className: 'empty' }, '글을 불러오는 중이에요.');
   return h('div', { className: 'empty' }, tab === 'todo' ? '이 조건에 남은 글이 없어요. 기간을 넓히면 더 볼 수 있습니다.' : '이 조건에 해당하는 글이 없어요.');
 }
@@ -419,16 +419,14 @@ function mark(p, st) {
 let loadRun = 0;
 async function loadFeed(force) {
   const run = ++loadRun; // 다른 그룹을 고르면 앞서 돌던 확인은 멈춘다
-  const byGroup = mine() ? '&me=1' : blog.startsWith('g:') ? '&group=' + encodeURIComponent(blog.slice(2)) : '';
-  let since = 0, start = 1;
+  const scope = mine() ? { mine: true } : blog.startsWith('g:') ? { group: blog.slice(2) } : {};
+  let since = 0, start = true;
   loading = true;
   $('refresh').disabled = true;
   render();
   try {
     for (;;) {
-      const r = await fetch(`/api/feed?since=${since}&start=${start}&force=${force ? 1 : 0}${byGroup}`);
-      if (!r.ok) throw 0;
-      const d = await r.json();
+      const d = api.feed({ ...scope, since, start, force });
       if (run !== loadRun) return;
       for (const b of d.blogs) {
         feed.set(b.id, b);
@@ -436,20 +434,20 @@ async function loadFeed(force) {
         if (n && b.name) n.name = b.name;
       }
       since = d.seq;
-      start = 0;
+      start = false;
       loading = d.pending > 0;
       $('updated').textContent = loading ? `새 글 확인 중 ${d.total - d.pending} / ${d.total}명` : new Date().toLocaleTimeString('ko-KR', { timeStyle: 'short' }) + ' 기준' + (d.counting ? ', 댓글 수 확인 중' : d.countError ? `, 댓글 수를 받지 못했어요 (${d.countError})` : '');
       if (d.blogs.length || !loading) render();
       $('refresh').disabled = loading;
       if (!loading && !d.counting) break;
-      await new Promise((ok) => setTimeout(ok, 1000));
+      await new Promise((ok) => setTimeout(ok, 500));
       if (run !== loadRun) return;
     }
   } catch {
     if (run !== loadRun) return;
     loading = false;
     $('updated').textContent = '불러오지 못했어요';
-    toast('글을 불러오지 못했어요. 앱이 꺼져 있다면 start.bat을 실행해 주세요.');
+    toast('글을 불러오지 못했어요. 새로고침해 보세요.');
     render();
   }
   $('refresh').disabled = false;
@@ -473,7 +471,7 @@ const picked = new Set();
 const members = () => S.neighbors.filter((n) => (n.group || '') === group);
 const say = (msg) => { $('addCount').textContent = msg; };
 async function reloadState() {
-  try { S = await (await fetch('/api/state')).json(); } catch { toast('목록을 다시 읽지 못했어요. 새로고침해 주세요.'); }
+  S = api.state();
 }
 function groupList() {
   const loose = S.neighbors.some((n) => !n.group);
@@ -600,6 +598,22 @@ $('addOk').onclick = async () => {
   $('addText').value = '';
   await addIds(ids);
 };
+$('bSave').onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(api.state(), null, 2)], { type: 'application/json' }));
+  h('a', { href: url, download: `이웃목록-${new Date().toLocaleDateString('sv-SE')}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+$('bLoad').onclick = () => $('bFile').click();
+$('bFile').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file || (S.neighbors.length && !confirm(`지금 담긴 이웃 ${S.neighbors.length}명과 완료 표시를 파일 내용으로 바꿀까요?`))) return;
+  try { api.restore(JSON.parse(await file.text())); } catch { return toast('이웃 목록 파일을 읽지 못했어요.'); }
+  reloadState();
+  group = null;
+  openAdd();
+  toast(`이웃 ${S.neighbors.length}명을 불러왔어요.`);
+};
 $('addDone').onclick = () => $('addDlg').close();
 $('addDlg').onclose = () => {
   blog = group && members().length ? 'g:' + group : '';
@@ -636,7 +650,8 @@ $('q').oninput = $('days').onchange = () => { limit = PAGE; render(); };
 $('blogSel').onchange = (e) => { blog = e.target.value; limit = PAGE; render(); if (!blog || blog.startsWith('g:')) loadFeed(); };
 
 (async () => {
-  try { S = await (await fetch('/api/state')).json(); } catch { /* loadFeed가 안내한다 */ }
+  await api.init();
+  S = api.state();
   loadFeed();
 })();
 </script>
