@@ -438,9 +438,10 @@ async function loadFeed(force) {
       since = d.seq;
       start = 0;
       loading = d.pending > 0;
-      $('updated').textContent = loading ? `새 글 확인 중 ${d.total - d.pending} / ${d.total}명` : new Date().toLocaleTimeString('ko-KR', { timeStyle: 'short' }) + ' 기준' + (d.countError ? `, 댓글 수를 받지 못했어요 (${d.countError})` : '');
+      $('updated').textContent = loading ? `새 글 확인 중 ${d.total - d.pending} / ${d.total}명` : new Date().toLocaleTimeString('ko-KR', { timeStyle: 'short' }) + ' 기준' + (d.counting ? ', 댓글 수 확인 중' : d.countError ? `, 댓글 수를 받지 못했어요 (${d.countError})` : '');
       if (d.blogs.length || !loading) render();
-      if (!loading) break;
+      $('refresh').disabled = loading;
+      if (!loading && !d.counting) break;
       await new Promise((ok) => setTimeout(ok, 1000));
       if (run !== loadRun) return;
     }

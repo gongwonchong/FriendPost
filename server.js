@@ -70,29 +70,57 @@ function parseRss(xml) {
 // ---------- 댓글 수 ----------
 // RSS에는 댓글 수가 없어 네이버 글 목록에서 받는다 (공식 API가 아니라 막히거나 바뀔 수 있다)
 let countError = '';
-let countPausedUntil = 0;
+let counting = false;
 const toCount = (v) => (/^\d+$/.test(String(v ?? '')) ? Number(v) : null);
-async function mobileCounts(id, page) {
-  const res = await fetch(`${COUNT_BASE}/api/blogs/${id}/post-list?categoryNo=0&itemCount=30&page=${page}`, { signal: AbortSignal.timeout(8000) });
+const reason = (e) => (e.name === 'TimeoutError' ? '응답이 늦음' : e.name === 'SyntaxError' ? '형식이 다름' : e.message);
+async function titleList(id, page) {
+  const res = await fetch(`${LIST_BASE}/PostTitleListAsync.naver?blogId=${id}&viewdate=&currentPage=${page}&categoryNo=0&parentCategoryNo=0&countPerPage=30`, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error('응답 ' + res.status);
+  // 응답에 JSON 문법에 없는 \' 가 섞여 있다
+  const data = JSON.parse((await res.text()).replace(/\\'/g, "'"));
+  if (!Array.isArray(data.postList)) throw new Error('목록 없음');
+  return data;
+}
+async function mobileList(id, page) {
+  const res = await fetch(`${COUNT_BASE}/api/blogs/${id}/post-list?categoryNo=0&itemCount=30&page=${page}`, { signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new Error('응답 ' + res.status);
   const data = await res.json();
   const items = data.result?.items ?? data.items;
   if (!Array.isArray(items)) throw new Error('목록 없음');
-  return new Map(items.map((p) => [String(p.logNo), toCount(p.commentCnt ?? p.commentCount)]));
+  return items;
 }
-// 받지 못하면 빈 Map. 계속 실패하면 10분 쉬어서 쓸데없는 요청을 보내지 않는다
+// 두 경로를 차례로 써 보고, 둘 다 안 되면 각각의 이유를 남긴다
 async function readCounts(id, page) {
-  if (Date.now() < countPausedUntil) return new Map();
-  try {
-    const map = await mobileCounts(id, page);
-    if (map.size && ![...map.values()].some((n) => n !== null)) throw new Error('댓글 수가 비어 있음');
-    countError = '';
-    return map;
-  } catch (e) {
-    countError = e.name === 'TimeoutError' ? '응답이 늦음' : e.name === 'SyntaxError' ? '형식이 다름' : e.message;
-    countPausedUntil = Date.now() + 10 * 60 * 1000;
-    return new Map();
+  const ways = [
+    ['PC', async () => (await titleList(id, page)).postList.map((p) => [String(p.logNo), toCount(p.commentCount)])],
+    ['모바일', async () => (await mobileList(id, page)).map((p) => [String(p.logNo), toCount(p.commentCnt ?? p.commentCount)])],
+  ];
+  const why = [];
+  for (const [name, get] of ways) {
+    try {
+      const map = new Map(await get());
+      if (map.size && ![...map.values()].some((n) => n !== null)) throw new Error('개수가 비어 있음');
+      countError = '';
+      return map;
+    } catch (e) { why.push(`${name}: ${reason(e)}`); }
   }
+  countError = why.join(', ');
+  return new Map();
+}
+// 글 목록을 먼저 보여주고, 댓글 수는 받는 대로 덧붙인다
+async function fillCounts(id) {
+  if (counting) return;
+  counting = true;
+  try {
+    const posts = feed.get(id).value.posts;
+    for (let page = 1; posts.length && page <= (posts.length > 30 ? 2 : 1); page++) {
+      const counts = await readCounts(posts[0].blogId, page);
+      if (!counts.size) break;
+      const f = feed.get(id);
+      f.value.posts = f.value.posts.map((p) => (counts.has(p.logNo) ? { ...p, comments: counts.get(p.logNo) } : p));
+      f.seq = ++seq;
+    }
+  } finally { counting = false; }
 }
 
 // 이웃이 많아도 기다리지 않도록, 뒤에서 차례로 받고 화면에는 받은 만큼 먼저 보낸다
@@ -113,11 +141,8 @@ async function fetchBlog(id) {
     const { name, posts } = parseRss(await res.text());
     const isMine = id === state.myId;
     const list = posts.slice(0, isMine ? 50 : 15);
-    // 댓글 수는 내 글에만 필요하다
-    for (let page = 1; isMine && list.length && page <= (list.length > 30 ? 2 : 1); page++) {
-      const counts = await readCounts(list[0].blogId, page);
-      for (const p of list) if (counts.has(p.logNo)) p.comments = counts.get(p.logNo);
-    }
+    // 다시 받는 동안에도 직전 댓글 수를 보여준다
+    if (isMine) for (const p of list) p.comments = old?.posts.find((x) => x.logNo === p.logNo)?.comments;
     return name
       ? { id, name, posts: list, error: '' }
       : { id, name: '', posts: [], error: 'RSS를 공개하지 않았거나 없는 블로그예요' };
@@ -134,6 +159,7 @@ function pump() {
     fetchBlog(id).then((value) => {
       active.delete(id);
       feed.set(id, { seq: ++seq, at: Date.now(), value });
+      if (id === state.myId && !value.failed) fillCounts(id); // 댓글 수는 내 글에만 필요하다
       const n = state.neighbors.find((x) => x.id === id);
       if (n && value.name && n.name !== value.name) { n.name = value.name; saveSoon(); }
       pump();
@@ -144,7 +170,6 @@ function pump() {
 function readFeed({ mine, group, since, start, force }) {
   const ids = mine ? [state.myId].filter(Boolean) : state.neighbors.filter((n) => group === null || (n.group || '') === group).map((n) => n.id);
   if (start) {
-    if (force && mine) countPausedUntil = 0;
     const stale = ids.filter((id) => {
       const f = feed.get(id);
       const keep = f?.value.failed || force ? 30 * 1000 : CACHE_MS;
@@ -157,7 +182,7 @@ function readFeed({ mine, group, since, start, force }) {
   const waiting = new Set([...queue, ...active]);
   return {
     blogs: ids.map((id) => feed.get(id)).filter((f) => f && f.seq > since).map((f) => f.value),
-    countError: mine ? countError : '', seq, total: ids.length, pending: ids.filter((id) => waiting.has(id)).length,
+    countError: mine ? countError : '', counting: !!mine && counting, seq, total: ids.length, pending: ids.filter((id) => waiting.has(id)).length,
   };
 }
 
@@ -177,23 +202,17 @@ async function myPosts(page) {
   if (!id) throw new Error('내 블로그 아이디가 없어요');
   const size = 30;
   let data;
-  try {
-    const res = await fetch(`${LIST_BASE}/PostTitleListAsync.naver?blogId=${id}&viewdate=&currentPage=${page}&categoryNo=0&parentCategoryNo=0&countPerPage=${size}`, { signal: AbortSignal.timeout(10000) });
-    if (!res.ok) throw new Error('응답 ' + res.status);
-    // 응답에 JSON 문법에 없는 \' 가 섞여 있다
-    data = JSON.parse((await res.text()).replace(/\\'/g, "'"));
-    if (!Array.isArray(data.postList)) throw new Error('목록 없음');
-  } catch (e) {
-    throw new Error(`오래된 글을 받지 못했어요 (${e.name === 'SyntaxError' ? '형식이 다름' : e.message})`);
-  }
+  try { data = await titleList(id, page); } catch (e) { throw new Error(`오래된 글을 받지 못했어요 (${reason(e)})`); }
   const posts = data.postList.filter((p) => /^\d+$/.test(p.logNo)).map((p) => ({
     key: `${id}/${p.logNo}`, blogId: id, logNo: String(p.logNo), title: listTitle(p.title).trim() || '(제목 없음)',
     category: '', excerpt: '', image: '', date: listDate(String(p.addDate || '')),
     comments: toCount(p.commentCount),
   }));
-  if (posts.some((p) => p.comments === null)) {
-    const counts = await readCounts(id, page);
-    for (const p of posts) p.comments ??= counts.get(p.logNo) ?? null;
+  if (posts.length && posts.every((p) => p.comments === null)) {
+    try {
+      const counts = new Map((await mobileList(id, page)).map((p) => [String(p.logNo), toCount(p.commentCnt ?? p.commentCount)]));
+      for (const p of posts) p.comments = counts.get(p.logNo) ?? null;
+    } catch { /* 개수가 없어도 글은 보여준다. 이유는 최근 글 쪽에서 알려준다 */ }
   }
   const total = Number(data.totalCount) || 0;
   return { id, posts, done: !posts.length || (total ? page * size >= total : posts.length < size) };
