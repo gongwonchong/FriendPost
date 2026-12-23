@@ -124,6 +124,8 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .steps .line input, .steps .line p { flex: 1; min-width: 0; }
 .steps textarea { height: 84px; margin: 8px 0 0; }
 .steps button { white-space: nowrap; }
+#mDel { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; }
+#mDel:enabled { background: var(--warn); border-color: var(--warn); color: var(--panel); font-weight: 600; }
 #members { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; margin-top: 8px; }
 .mem { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .mem span { min-width: 0; }
@@ -235,7 +237,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
         </li>
       </ol>
       <div class="gtitle"><h3 id="mTitle"></h3><label><input type="checkbox" id="mAll"> 모두 선택</label>
-        <select id="mMove" aria-label="선택한 이웃 옮기기"></select><button id="mDel">빼기</button></div>
+        <select id="mMove" aria-label="선택한 이웃 옮기기"></select><button id="mDel" title="선택 삭제" aria-label="선택 삭제"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg><span id="mCnt"></span></button></div>
       <div id="members"></div>
     </div>
   </div>
@@ -573,6 +575,8 @@ function syncPick() {
   $('mAll').checked = n > 0 && picked.size === n;
   $('mAll').disabled = !n;
   $('mMove').disabled = $('mDel').disabled = !picked.size;
+  $('mCnt').textContent = picked.size || '';
+  $('mDel').setAttribute('aria-label', picked.size ? `선택한 ${picked.size}명 삭제` : '선택 삭제');
 }
 $('mAll').onchange = (e) => { picked.clear(); if (e.target.checked) members().forEach((n) => picked.add(n.id)); renderGroups(); };
 $('mMove').onchange = async (e) => {
@@ -591,7 +595,7 @@ $('mDel').onclick = async () => {
   await reloadState();
   renderGroups();
   if (current && ids.includes(current.owner)) select(null);
-  say(`${ids.length}명을 뺐어요.`);
+  say(`${ids.length}명을 삭제했어요.`);
   $('addCount').append(' ', h('button', { className: 'plain', onclick: () => addIds(ids, from) }, '취소'));
 };
 $('newGroup').onsubmit = async (e) => {
