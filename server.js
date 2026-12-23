@@ -82,7 +82,7 @@ async function fetchBlog(id) {
     if (!res.ok) throw new Error(`네이버 응답 오류 (${res.status})`);
     const { name, posts } = parseRss(await res.text());
     return name
-      ? { id, name, posts: posts.slice(0, 15), error: '' }
+      ? { id, name, posts: posts.slice(0, id === state.myId ? 50 : 15), error: '' }
       : { id, name: '', posts: [], error: 'RSS를 공개하지 않았거나 없는 블로그예요' };
   } catch (e) {
     const why = e.name === 'TimeoutError' ? '응답이 너무 늦어요' : e.message.startsWith('네이버') ? e.message : '연결하지 못했어요';
@@ -104,8 +104,8 @@ function pump() {
   }
 }
 // group이 없으면 담아 둔 이웃 전체, start면 오래된 것을 새로 받기 시작한다
-function readFeed({ group, since, start, force }) {
-  const ids = state.neighbors.filter((n) => group === null || (n.group || '') === group).map((n) => n.id);
+function readFeed({ mine, group, since, start, force }) {
+  const ids = mine ? [state.myId].filter(Boolean) : state.neighbors.filter((n) => group === null || (n.group || '') === group).map((n) => n.id);
   if (start) {
     const stale = ids.filter((id) => {
       const f = feed.get(id);
@@ -204,7 +204,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, state);
     if (req.method === 'GET' && url.pathname === '/api/feed') {
       const q = url.searchParams;
-      return json(res, 200, readFeed({ group: q.get('group'), since: Number(q.get('since')) || 0, start: q.get('start') === '1', force: q.get('force') === '1' }));
+      return json(res, 200, readFeed({ mine: q.get('me') === '1', group: q.get('group'), since: Number(q.get('since')) || 0, start: q.get('start') === '1', force: q.get('force') === '1' }));
     }
     if (req.method === 'POST' && url.pathname === '/api/update') {
       if (!/^application\/json/.test(req.headers['content-type'] || '')) return json(res, 415, { error: 'json only' });

@@ -31,9 +31,13 @@ h1, h2, p { margin: 0; }
 .title { grid-column: 1 / 3; background: var(--blue); color: var(--on-blue); display: grid; place-items: center; }
 .title { min-width: 0; padding: 0 16px; }
 .title h1 { font-size: 22px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#import { background: var(--green); border: 0; border-radius: 0; color: #fff; font-weight: 600; }
-#import:hover { background: #125019; }
 
+.icons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.icons button { display: grid; place-items: center; padding: 0; border: 0; border-radius: 0; background: var(--green); color: #fff; }
+.icons button:hover { background: #125019; }
+.icons button[aria-pressed=true] { background: #fff; color: var(--green); box-shadow: inset 0 0 0 3px var(--green); }
+.icons span { display: contents; }
+.icons img { display: block; }
 .feed { background: var(--blue); color: var(--on-blue); display: flex; flex-direction: column; min-height: 0; }
 .feed :focus-visible { outline-color: #fff; outline-offset: -2px; }
 .tools { padding: 12px; display: grid; gap: 8px; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #3c7c99; }
@@ -116,8 +120,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
   .app { grid-template-columns: minmax(0, 1fr) 120px; }
   .title { grid-column: 1; }
   .title h1 { font-size: 18px; }
-  #import { padding: 4px; }
-  .feed, .view { grid-column: 1 / -1; }
+    .feed, .view { grid-column: 1 / -1; }
   .view { display: none; }
   .app.open .feed { display: none; }
   .app.open .view { display: flex; }
@@ -128,10 +131,14 @@ dialog.page[open] { display: flex; flex-direction: column; }
 <body>
 <div class="app" id="app">
   <header class="title"><h1 id="title">이웃 새 글</h1></header>
-  <button id="import">피드 가져오기</button>
+  <nav class="icons" aria-label="보기 전환">
+    <button id="vMe" title="내 블로그" aria-label="내 블로그"><img id="fav" src="https://blog.naver.com/favicon.ico" width="24" height="24" alt="" referrerpolicy="no-referrer"><span id="favAlt" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/><path d="M13 7l4 4"/></svg></span></button>
+    <button id="vNb" title="서로이웃" aria-label="서로이웃"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6 6.500-6s6.500 2 6.500 6"/><path d="M15.500 4.800a3.500 3.500 0 0 1 0 6.400"/><path d="M18 14.500c2.200.8 3.500 2.700 3.500 5.500"/></svg></button>
+    <button id="import" title="피드 가져오기" aria-label="피드 가져오기"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="M7.500 10l4.500 4.500L16.500 10"/><path d="M4 17v3h16v-3"/></svg></button>
+  </nav>
   <section class="feed" aria-label="서로이웃 피드">
     <div class="tools">
-      <div class="top wide"><h2>서로이웃 피드</h2><span><button id="refresh">새로고침</button><button id="add">이웃 관리</button></span></div>
+      <div class="top wide"><h2 id="vName">서로이웃 피드</h2><span><button id="refresh">새로고침</button><button id="add">이웃 관리</button><button id="allCm" hidden>전체 댓글 관리</button></span></div>
       <select id="blogSel" aria-label="이웃 선택"></select>
       <select id="days" aria-label="기간">
         <option value="1">최근 하루</option><option value="3">최근 3일</option>
@@ -231,17 +238,20 @@ const status = (p) => S.marks[p.key]?.status || 'todo';
 const groupOf = (id) => S.neighbors.find((n) => n.id === id)?.group || '';
 function allPosts() {
   const seen = new Set();
-  return S.neighbors.map((n) => feed.get(n.id)).filter(Boolean).flatMap((b) => b.posts.map((p) => ({ ...p, owner: b.id, name: b.name || b.id })))
+  return (mine() ? [S.myId] : S.neighbors.map((n) => n.id)).map((id) => feed.get(id)).filter(Boolean).flatMap((b) => b.posts.map((p) => ({ ...p, owner: b.id, name: b.name || b.id })))
     .filter((p) => !seen.has(p.key) && seen.add(p.key))
     .sort((a, b) => b.date - a.date);
 }
 function inScope() {
-  const days = Number($('days').value), q = $('q').value.trim().toLowerCase();
+  const days = mine() ? 0 : Number($('days').value), q = $('q').value.trim().toLowerCase();
   const since = days ? Date.now() - days * 864e5 : 0;
   return allPosts().filter((p) => p.date >= since && (!q || (p.title + ' ' + p.excerpt).toLowerCase().includes(q)));
 }
-const inSelection = (p) => !blog || p.owner === blog || (blog.startsWith('g:') && groupOf(p.owner) === blog.slice(2));
-const visible = () => inScope().filter((p) => inSelection(p) && status(p) === tab);
+// 내 블로그는 이웃 피드와 따로 본다
+const ME = 'me:';
+const mine = () => blog === ME;
+const inSelection = (p) => !blog || mine() || p.owner === blog || (blog.startsWith('g:') && groupOf(p.owner) === blog.slice(2));
+const visible = () => inScope().filter((p) => inSelection(p) && (mine() || status(p) === tab));
 
 function ago(t) {
   const m = Math.floor((Date.now() - t) / 6e4);
@@ -266,12 +276,17 @@ function renderBlogSel() {
   if ($('blogSel').selectedIndex < 0) { blog = ''; $('blogSel').value = ''; }
 }
 function render() {
-  renderBlogSel();
+  if (!mine()) renderBlogSel();
+  $('vNb').setAttribute('aria-pressed', !mine());
+  $('vMe').setAttribute('aria-pressed', mine());
+  $('blogSel').hidden = $('days').hidden = $('tabs').hidden = $('add').hidden = mine();
+  $('vName').textContent = mine() ? '내 블로그' : '서로이웃 피드';
+  $('allCm').hidden = !mine() || !S.myId;
   const inBlog = inScope().filter(inSelection);
   $('tabs').replaceChildren(...Object.entries(TABS).map(([k, v]) => h('button', {
     'aria-pressed': String(tab === k), onclick: () => { tab = k; limit = PAGE; render(); },
   }, `${v} ${inBlog.filter((p) => status(p) === k).length}`)));
-  const posts = inBlog.filter((p) => status(p) === tab);
+  const posts = visible();
   $('list').replaceChildren(...(posts.length ? posts.slice(0, limit).map(postRow) : [emptyList()]),
     ...(posts.length > limit ? [h('button', { className: 'more', onclick: () => { limit += PAGE; render(); } }, `${posts.length - limit}개 더 보기`)] : []));
 }
@@ -285,6 +300,10 @@ function postRow(p) {
 }
 
 function emptyList() {
+  if (mine()) {
+    if (!S.myId) return h('div', { className: 'empty' }, h('p', {}, '내 블로그 아이디를 먼저 적어주세요.'), h('button', { className: 'primary', onclick: openAdd }, '아이디 적기'));
+    return h('div', { className: 'empty' }, loading ? '글을 불러오는 중이에요.' : feed.get(S.myId)?.error || '글이 없어요.');
+  }
   if (!S.neighbors.length) return h('div', { className: 'empty' }, h('p', {}, '서로이웃 그룹을 담으면 새 글이 여기에 모입니다.'), h('button', { className: 'primary', onclick: openAdd }, '피드 가져오기'));
   if (loading && tab === 'todo') return h('div', { className: 'empty' }, '글을 불러오는 중이에요.');
   return h('div', { className: 'empty' }, tab === 'todo' ? '이 조건에 남은 글이 없어요. 기간을 넓히면 더 볼 수 있습니다.' : '이 조건에 해당하는 글이 없어요.');
@@ -292,6 +311,7 @@ function emptyList() {
 
 function select(p) {
   current = p;
+  if (p && mine()) sideOpen = true; // 내 글은 댓글을 보려고 고르는 것이라 댓글창을 바로 연다
   $('app').classList.toggle('open', !!p);
   render();
   renderPost();
@@ -323,7 +343,7 @@ $('sClose').onclick = () => { sideOpen = false; renderSide(); commentWin?.close(
 
 function renderPost() {
   const p = current;
-  $('title').textContent = $('title').title = p ? p.title : '이웃 새 글';
+  $('title').textContent = $('title').title = p ? p.title : mine() ? '내 블로그' : '이웃 새 글';
   $('none').hidden = !!p;
   $('head').hidden = $('split').hidden = !p;
   renderSide();
@@ -334,8 +354,8 @@ function renderPost() {
     h('select', { id: 'mode', 'aria-label': '보기 방식', onchange: (e) => { mode = e.target.value; localStorage.setItem('mode', mode); renderPost(); } },
       h('option', { value: 'clean', selected: mode === 'clean' }, '글만'), h('option', { value: 'pc', selected: mode === 'pc' }, 'PC 화면')),
     h('div', { className: 'acts' },
-      h('button', { className: 'primary', onclick: openComment }, '댓글 달기'),
-      ...(status(p) === 'todo'
+      h('button', { className: 'primary', onclick: openComment }, mine() ? '댓글 보기' : '댓글 달기'),
+      ...(mine() ? [] : status(p) === 'todo'
         ? [h('button', { onclick: () => mark(p, 'done') }, '완료'), h('button', { className: 'plain', onclick: () => mark(p, 'skip') }, '넘기기')]
         : [h('button', { onclick: () => mark(p, null) }, '남음으로 되돌리기')])));
   // 매번 새 iframe을 만들어 '뒤로 가기' 기록이 쌓이지 않게 하고, 안쪽 페이지가 이 화면을 통째로 바꾸지는 못하게 한다
@@ -357,7 +377,7 @@ function mark(p, st) {
 let loadRun = 0;
 async function loadFeed(force) {
   const run = ++loadRun; // 다른 그룹을 고르면 앞서 돌던 확인은 멈춘다
-  const byGroup = blog.startsWith('g:') ? '&group=' + encodeURIComponent(blog.slice(2)) : '';
+  const byGroup = mine() ? '&me=1' : blog.startsWith('g:') ? '&group=' + encodeURIComponent(blog.slice(2)) : '';
   let since = 0, start = 1;
   loading = true;
   $('refresh').disabled = true;
@@ -546,6 +566,25 @@ $('addDlg').onclose = () => {
 
 $('import').onclick = $('add').onclick = openAdd;
 $('refresh').onclick = () => loadFeed(true);
+let lastBlog = '';
+function showView(me) {
+  if (me === mine()) return;
+  if (me) lastBlog = blog;
+  blog = me ? ME : lastBlog;
+  limit = PAGE;
+  select(null);
+  loadFeed();
+}
+// 파비콘을 못 불러오면 직접 그린 아이콘으로 대신한다
+const noFav = () => { $('fav').hidden = true; $('favAlt').hidden = false; };
+$('fav').onerror = noFav;
+if ($('fav').complete && !$('fav').naturalWidth) noFav();
+$('vNb').onclick = () => showView(false);
+$('vMe').onclick = () => showView(true);
+$('allCm').onclick = () => {
+  const win = window.open('https://admin.blog.naver.com/AdminNaverCommentManageView.naver?blogId=' + S.myId, 'naver-admin', 'width=1200,height=850');
+  if (win) win.focus(); else toast('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
+};
 $('q').oninput = $('days').onchange = () => { limit = PAGE; render(); };
 $('blogSel').onchange = (e) => { blog = e.target.value; limit = PAGE; render(); if (!blog || blog.startsWith('g:')) loadFeed(); };
 
