@@ -403,6 +403,7 @@ function emptyList() {
 
 function select(p) {
   current = p;
+  if (!p) closeComment();
   if (p && mine()) sideOpen = true; // 내 글은 댓글을 보려고 고르는 것이라 댓글창을 바로 연다
   $('app').classList.toggle('open', !!p);
   renderHead();
@@ -422,6 +423,7 @@ let commentWin = null;
 let commentKey = ''; // 댓글창에 열려 있는 글
 function renderSide() { $('side').hidden = !(sideOpen && current); }
 // 화면의 el 자리에 맞춰 네이버 창을 띄운다
+let docked = null; // 마지막으로 띄운 네이버 창과 그 창의 오른쪽 위 자리
 function dock(el, url, name) {
   const r = el.getBoundingClientRect();
   const edge = Math.max(0, (outerWidth - innerWidth) / 2);
@@ -429,9 +431,11 @@ function dock(el, url, name) {
   const x = window.mozInnerScreenX ?? screenX + edge, y = window.mozInnerScreenY ?? screenY + outerHeight - innerHeight - edge;
   const left = Math.round(x + r.left + 8), top = Math.round(y + r.top);
   // 새 창에도 제목·주소 줄이 있어서 그만큼 높이를 줄인다
-  const size = `width=${Math.max(360, Math.round(r.width - 24))},height=${Math.max(400, Math.round(r.height - 70))}`;
+  const width = Math.max(360, Math.round(r.width - 24));
+  const size = `width=${width},height=${Math.max(400, Math.round(r.height - 70))}`;
   const win = window.open(url, name, `${size},left=${left},top=${top}`);
   win?.focus();
+  docked = win && { win, right: left + width, top };
   return win;
 }
 function openWindow(url) {
@@ -447,7 +451,29 @@ function openComment() { sideOpen = true; renderSide(); showComment(); }
 $('sShow').onclick = openComment;
 // 비밀번호는 네이버 로그인 창에서만 입력한다. 로그인하면 보던 글의 댓글창으로 이어진다.
 $('sLogin').onclick = () => { commentKey = current.key; openWindow('https://nid.naver.com/nidlogin.login?url=' + encodeURIComponent(commentUrl(current))); };
-$('sClose').onclick = () => { sideOpen = false; renderSide(); commentWin?.close(); };
+function closeComment() { sideOpen = false; renderSide(); commentWin?.close(); commentWin = null; }
+$('sClose').onclick = closeComment;
+// 이 페이지를 닫거나 새로고침하면 띄워 둔 네이버 창도 함께 닫는다
+addEventListener('pagehide', () => { commentWin?.close(); closeAdmin(); closeBuddy(); });
+// 네이버 창을 직접 닫고 돌아오면 비워 둔 자리도 치운다
+function tidyClosed() {
+  if (commentWin?.closed) closeComment();
+  if (adminWin?.closed && pane === 'comments') { adminWin = null; pane = 'group'; renderGroups(); }
+}
+// 네이버 창을 최소화해도 닫는다. 다른 사이트 창의 상태는 볼 수 없으므로, 클릭 없이 이 화면이 앞으로 나왔는데
+// 마우스가 그 창의 최소화 버튼이 있던 자리에 있으면 최소화한 것으로 본다. 이 화면을 클릭했거나 Alt+Tab이면 그대로 둔다.
+let returnedAt = 0;
+addEventListener('focus', () => { returnedAt = Date.now(); setTimeout(tidyClosed, 200); });
+for (const type of ['pointerdown', 'keyup', 'blur']) addEventListener(type, () => { returnedAt = 0; }, true);
+addEventListener('pointermove', (e) => {
+  if (!returnedAt || !docked) return;
+  const fresh = Date.now() - returnedAt < 3000;
+  returnedAt = 0; // 돌아온 뒤 첫 움직임만 본다
+  const dx = docked.right - e.screenX, dy = e.screenY - docked.top;
+  if (!fresh || docked.win.closed || dx < -30 || dx > 190 || dy < -15 || dy > 60) return;
+  docked.win.close();
+  setTimeout(tidyClosed, 200);
+}, true);
 
 function renderPost() { renderHead(); renderFrame(); }
 function renderHead() {
@@ -645,12 +671,14 @@ $('gDel').onclick = async () => {
 };
 
 // 로그인은 네이버 창에서만 한다. 이 앱은 비밀번호를 받지 않는다.
+let buddyWin = null;
+function closeBuddy() { buddyWin?.close(); buddyWin = null; }
 async function openNaver(url, size) {
   const id = extractIds($('myId').value)[0];
   if (!id) { say('내 블로그 아이디를 먼저 적어주세요.'); return $('myId').focus(); }
   $('myId').value = id;
-  const win = window.open(url + id, 'naver-buddy', size);
-  if (win) win.focus(); else say('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
+  buddyWin = window.open(url + id, 'naver-buddy', size);
+  if (buddyWin) buddyWin.focus(); else say('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
   if (id !== S.myId && await update('myId', { id })) { await reloadState(); renderGroups(); }
 }
 $('openM').onclick = () => openNaver('https://m.blog.naver.com/BuddyList.naver?blogId=', 'width=560,height=850');
@@ -702,6 +730,7 @@ $('bFile').onchange = async (e) => {
 $('addDone').onclick = () => $('addDlg').close();
 $('addDlg').onclose = () => {
   closeAdmin();
+  closeBuddy();
   const was = mine();
   if (gathered) blog = group && members().length ? 'g:' + group : ''; // 새로 담은 그룹을 바로 보여준다
   gathered = false;
