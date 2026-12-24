@@ -713,7 +713,7 @@ $('addOk').onclick = async () => {
 };
 $('themes').onchange = (e) => { localStorage.setItem('theme', e.target.value); applyTheme(); };
 // 업데이트: iis-connect.bat이 등록해 둔 주소로 update.bat을 실행하고, 화면 파일이 바뀌면 새로 연다
-const served = () => Promise.all(['/', '/data.js'].map((u) => fetch(u, { cache: 'no-store' }).then((r) => { if (!r.ok) throw Error(r.status); return r.text(); }))).then((t) => t.join('\n'));
+const served = () => Promise.all(['./', 'data.js'].map((u) => fetch(u, { cache: 'no-store' }).then((r) => { if (!r.ok) throw Error(r.status); return r.text(); }))).then((t) => t.join('\n'));
 $('upRun').onclick = async () => {
   const info = $('upInfo');
   $('upRun').disabled = true;

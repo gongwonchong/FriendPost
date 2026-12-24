@@ -32,7 +32,7 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 ### 4. localhost에 연결하기
 
 1. `iis-connect.bat`을 더블클릭하고 관리자 권한을 허용합니다.
-2. 창에 **완료**가 나오면 브라우저 주소창에 `localhost`를 입력합니다.
+2. 창에 **완료**가 나오면 브라우저 주소창에 `localhost/FriendPost`를 입력합니다. `localhost` 첫 화면은 건드리지 않습니다.
 
 **실패**가 나오면 원래 IIS 설정으로 되돌려집니다. 1, 2단계가 끝났는지 확인하고 다시 실행하세요.
 

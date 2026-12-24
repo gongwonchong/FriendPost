@@ -1,4 +1,4 @@
-﻿# IIS만으로 http://localhost 에서 이웃 새 글을 엽니다. 되돌리기: -Remove
+﻿# IIS만으로 http://localhost/FriendPost 에서 이웃 새 글을 엽니다. 되돌리기: -Remove
 # 화면 파일을 IIS 사이트의 FriendPost 폴더에 복사하고, 네이버 주소 세 개만 대신 받아 줍니다(ARR).
 # -TestFile 은 IIS를 건드리지 않고 지정한 web.config 파일만 고쳐 보는 점검용입니다.
 param([switch]$Remove, [string]$TestFile, [switch]$Elevated)
@@ -7,8 +7,6 @@ $RulePrefix = 'NeighborFeed-'
 $VDir = 'FriendPost'
 $Id = '([a-z0-9_-]{2,40})'
 $Rules = @(
-  @('page',  '^$', "/$VDir/index.html"),
-  @('data',  '^data\.js$', "/$VDir/data.js"),
   @('rss',   "^naver/rss/$Id\.xml$", 'https://rss.blog.naver.com/{R:1}.xml'),
   @('list',  "^naver/list/$Id/(\d{1,4})$", 'https://blog.naver.com/PostTitleListAsync.naver?blogId={R:1}&viewdate=&currentPage={R:2}&categoryNo=0&parentCategoryNo=0&countPerPage=30'),
   @('count', "^naver/count/$Id/(\d{1,4})$", 'https://m.blog.naver.com/api/blogs/{R:1}/post-list?categoryNo=0&itemCount=30&page={R:2}')
@@ -23,7 +21,7 @@ function Edit-WebConfig([string]$File, [bool]$Delete) {
     if (-not $next) { $next = $node.AppendChild($xml.CreateElement($name)) }
     $node = $next
   }
-  # 예전 버전(4780번으로 넘기던 규칙)도 이름이 같은 머리말이라 함께 지워진다
+  # 예전 버전(4780번으로 넘기거나 localhost 첫 화면을 차지하던 규칙)도 이름이 같은 머리말이라 함께 지워진다
   foreach ($old in @($node.SelectNodes("rule[starts-with(@name,'$RulePrefix')]"))) { [void]$node.RemoveChild($old) }
   if (-not $Delete) {
     # 이 PC에서 localhost로 들어온 GET 요청만 처리한다. 다른 기기의 접속과 나머지 주소는 원래 IIS 그대로다.
@@ -114,9 +112,9 @@ try {
       Edit-WebConfig $file $false
       # 실제로 열리는지 확인하고, 하나라도 안 되면 아래에서 원래대로 되돌린다
       Start-Sleep -Seconds 1
-      $page = Get-Page '/'
+      $page = Get-Page "/$VDir/"
       if ($page.Code -ne 200 -or $page.Text -notmatch 'data\.js') { throw "화면이 열리지 않습니다 (코드 $($page.Code))." }
-      $data = Get-Page '/data.js'
+      $data = Get-Page "/$VDir/data.js"
       if ($data.Code -ne 200) { throw "data.js가 열리지 않습니다 (코드 $($data.Code))." }
       $testId = ''
       $dataFile = Join-Path $PSScriptRoot 'data.json'
@@ -127,7 +125,7 @@ try {
       $list = Get-Page "/naver/list/$testId/1"
       if ($list.Code -eq 200 -and $list.Text -match 'postList') { Write-Host '확인: 화면, 네이버 글, 오래된 글과 댓글 수 모두 됩니다.' }
       else { Write-Host "확인: 화면과 네이버 글은 됩니다. 오래된 글과 댓글 수는 안 됩니다 (코드 $($list.Code))." -ForegroundColor Yellow }
-      Write-Host '완료: 주소창에 localhost 만 치면 됩니다.' -ForegroundColor Green
+      Write-Host "완료: 주소창에 localhost/$VDir 를 치면 됩니다." -ForegroundColor Green
     } catch {
       if ($had) { Copy-Item -LiteralPath $backup $file -Force } elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
       if (-not $existed) { Set-AppFiles $root $true }
