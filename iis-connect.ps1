@@ -83,9 +83,29 @@ function Install-App([string]$Dir) {
 function Uninstall-App([string]$Dir) {
   Remove-Rules (Join-Path $Dir 'web.config') $true
   if ((Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\') -eq $Source) { return }
-  foreach ($name in 'index.html', 'main.html', 'install.html', 'data.js', 'store.ashx', 'App_Data\friendpost-db.dat', 'App_Data\friendpost-accounts.json') { $f = Join-Path $Dir $name; if (Test-Path -LiteralPath $f) { Save-Undo $f; Remove-Item -LiteralPath $f } }
+  foreach ($name in 'index.html', 'main.html', 'install.html', 'data.js', 'store.ashx', 'version.json', 'App_Data\friendpost-db.dat', 'App_Data\friendpost-accounts.json') { $f = Join-Path $Dir $name; if (Test-Path -LiteralPath $f) { Save-Undo $f; Remove-Item -LiteralPath $f } }
   $data = Join-Path $Dir 'App_Data'
   if ((Test-Path -LiteralPath $data) -and -not (Get-ChildItem -LiteralPath $data -Force)) { Remove-Item -LiteralPath $data }
+}
+
+# 적용한 버전을 앱 폴더의 version.json에 남긴다. 설정 창이 보여주고, update.ps1이 새 버전과 비교한다.
+# git으로 받은 폴더가 아니면 커밋 없이 적용한 시각만 남긴다.
+function Get-SourceVersion {
+  $ErrorActionPreference = 'SilentlyContinue'
+  $v = [ordered]@{ commit = ''; date = ''; changed = $false; at = [DateTime]::UtcNow.ToString('o') }
+  if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')) -and (Get-Command git)) {
+    # 관리자 창이 다른 계정이어도 이 폴더의 기록은 읽을 수 있게 한다
+    $git = @('-c', "safe.directory=$($PSScriptRoot -replace '\\', '/')", '-C', $PSScriptRoot)
+    if ("$(& git @git log -1 '--format=%H %cs' 2>$null)" -match '^([0-9a-f]{40}) (\S+)$') {
+      $v.commit = $Matches[1]; $v.date = $Matches[2]
+      $v.changed = [bool](& git @git status --porcelain --untracked-files=no -- public 2>$null)
+    }
+  }
+  return $v
+}
+function Write-Version($Apps) {
+  $json = Get-SourceVersion | ConvertTo-Json -Compress
+  foreach ($a in $Apps) { $f = Join-Path $a.Dir 'version.json'; Save-Undo $f; [IO.File]::WriteAllText($f, $json) }
 }
 
 # MSSQL 접속 정보를 둘 폴더. 암호화된 비밀번호가 들어가므로 이 앱을 실행하는 IIS 계정과 관리자만 볼 수 있게 한다.
@@ -187,7 +207,7 @@ function Update-Files($Places, $Default, [bool]$Delete) {
 
 if ($TestRoot) {
   $root = (Resolve-Path -LiteralPath $TestRoot).ProviderPath
-  Update-Files @([pscustomobject]@{ Dir = $root; Path = '/'; Site = $null }) ([pscustomobject]@{ Dir = (Join-Path $root $DefaultFolder); Path = "/$DefaultFolder/"; Site = $null }) $Remove.IsPresent | ForEach-Object { "$($_.Path)" }
+  Update-Files @([pscustomobject]@{ Dir = $root; Path = '/'; Site = $null }) ([pscustomobject]@{ Dir = (Join-Path $root $DefaultFolder); Path = "/$DefaultFolder/"; Site = $null }) $Remove.IsPresent | ForEach-Object { if (-not $Remove) { Write-Version $_ }; "$($_.Path)" }
   return
 }
 
@@ -221,6 +241,7 @@ try {
 
   $proxy = @{ PSPath = 'MACHINE/WEBROOT/APPHOST'; Filter = 'system.webServer/proxy'; Name = 'enabled' }
   $flag = Join-Path $PSScriptRoot '.iis-proxy-enabled-by-app'
+  $applied = Join-Path $PSScriptRoot '.iis-applied' # 적용한 앱 폴더 목록. update.ps1이 관리자 권한 없이 비교할 때 쓴다
   $wasOn = (Get-WebConfigurationProperty @proxy).Value
   try {
     if ($Remove) {
@@ -232,6 +253,7 @@ try {
         if (-not $others) { Set-WebConfigurationProperty @proxy -Value $false }
         Remove-Item -LiteralPath $flag
       }
+      if (Test-Path -LiteralPath $applied) { Remove-Item -LiteralPath $applied }
       Write-Host '연결을 해제했습니다.'
     } else {
       $blogId = ''
@@ -252,6 +274,8 @@ try {
         if (-not $address) { Write-Host "$($a.Dir): http 주소가 없는 사이트라 확인하지 못했습니다." -ForegroundColor Yellow; continue }
         Write-Host "http://$($address.Name)$($a.Path) - $(Confirm-App $address $a.Path $blogId)"
       }
+      Write-Version $apps
+      [IO.File]::WriteAllLines($applied, [string[]]@($apps | ForEach-Object { $_.Dir }))
       Write-Host '완료: 위 주소로 열면 됩니다.' -ForegroundColor Green
     }
   } catch {

@@ -7,6 +7,8 @@
 // POST ?join         회원가입. 시스템 관리자가 권한을 줄 때까지 다른 기기에서 목록을 볼 수 없다
 // POST ?login, ?logout
 // POST ?password     자기 비밀번호 바꾸기 {"password":지금 비밀번호,"next":새 비밀번호}. 로그인한 본인만
+// POST ?otp          인증 앱 등록 {"action":"start","password"} → {"secret"} / {"action":"confirm","code"} / {"action":"off","password"}. 로그인한 본인만
+// POST ?recover      비밀번호를 잊었을 때 {"user","code":인증 앱 번호,"next":새 비밀번호}
 // POST ?reset        목록과 완료 표시를 비운다(시스템 관리자만)
 // GET, POST ?accounts  계정 목록 / {"action":"role","user","role":"wait"|"user"|"admin"} / {"action":"remove","user"}
 // GET ?config        접속 정보(비밀번호 제외)
@@ -49,14 +51,16 @@ public class FriendPostStore : IHttpHandler
             if (post && ask == "login") { Login(req, res, accounts, Body(req)); return; }
             if (post && ask == "first") { if (pc) First(req, res, accounts, Body(req)); else Fail(res, 403, "remote"); return; }
             if (post && ask == "join") { Join(req, res, accounts, Body(req)); return; }
+            if (post && ask == "recover") { Recover(req, res, accounts, Body(req)); return; }
             List<Account> all = LoadAccounts(accounts);
             Account me = Current(req, all);
             if (!post && ask == "me")
             {
-                Send(res, 200, Json.Serialize(new Dictionary<string, object> { { "pc", pc }, { "user", me == null ? "" : me.User }, { "admin", me != null && me.Admin }, { "waiting", me != null && me.Waiting }, { "pending", me != null && me.Admin ? all.FindAll(x => x.Waiting).Count : 0 }, { "account", all.Count > 0 }, { "ready", File.Exists(file) } }));
+                Send(res, 200, Json.Serialize(new Dictionary<string, object> { { "pc", pc }, { "user", me == null ? "" : me.User }, { "admin", me != null && me.Admin }, { "waiting", me != null && me.Waiting }, { "pending", me != null && me.Admin ? all.FindAll(x => x.Waiting).Count : 0 }, { "otp", me != null && me.OtpKey != null }, { "account", all.Count > 0 }, { "ready", File.Exists(file) } }));
                 return;
             }
             if (post && ask == "password") { if (me == null) Fail(res, 403, "signin"); else ChangePassword(req, res, accounts, me, Body(req)); return; }
+            if (post && ask == "otp") { if (me == null) Fail(res, 403, "signin"); else Otp(res, accounts, me, Body(req)); return; }
             bool setup = ask == "config" || ask == "connect", manage = ask == "accounts", reset = ask == "reset";
             if (setup && !pc) { Fail(res, 403, "remote"); return; }
             if (me == null && (setup || manage || reset || !pc)) { Fail(res, 403, all.Count == 0 ? "noaccount" : "signin"); return; }
@@ -248,7 +252,9 @@ IF @now IS NOT NULL SELECT @now;";
 
     // ---------- 계정 ----------
     // 비밀번호는 되돌릴 수 없게 바꾼 값만 남긴다
-    public class Account { public string User { get; set; } public bool Admin { get; set; } public bool Waiting { get; set; } public string Salt { get; set; } public string Hash { get; set; } }
+    public class Account { public string User { get; set; } public bool Admin { get; set; } public bool Waiting { get; set; } public string Salt { get; set; } public string Hash { get; set; }
+        // 인증 앱(OTP): 쓰는 키, 등록 중인 키(둘 다 이 PC에서만 풀 수 있게 암호화), 마지막으로 쓴 번호의 시각, 잇달아 틀린 횟수
+        public string OtpKey { get; set; } public string OtpNew { get; set; } public long OtpUsed { get; set; } public int OtpMiss { get; set; } }
     const int MaxFails = 10, Days = 90, MaxAccounts = 50, MaxWaiting = 20;
     const string CookieName = "friendpost-login";
     static readonly object Gate = new object();
@@ -352,6 +358,116 @@ IF @now IS NOT NULL SELECT @now;";
         SignIn(req, res, a);
     }
 
+    // ---------- 인증 앱(OTP, RFC 6238) ----------
+    // 30초마다 바뀌는 6자리 번호. 비밀번호를 잊었을 때 본인 확인에만 쓰고, 평소 로그인에는 묻지 않는다.
+    // 번호가 짧으므로 한 시간에 5번, 다음 로그인까지 계정마다 20번 틀리면 막아 하나씩 넣어 보지 못하게 한다.
+    const int MaxOtpHour = 5, MaxOtpMiss = 20;
+    const string Base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    static readonly byte[] OtpPurpose = Encoding.UTF8.GetBytes("FriendPost OTP");
+    static int otpFails;
+    static DateTime otpSince;
+
+    static void Otp(HttpResponse res, string file, Account me, string body)
+    {
+        Dictionary<string, object> d = Parse(body);
+        string action = Text(d, "action"), password = Text(d, "password"), secret = null;
+        lock (Gate)
+        {
+            List<Account> all = LoadAccounts(file);
+            Account a = Find(all, me.User);
+            if (a == null || a.Hash != me.Hash) { Fail(res, 403, "signin"); return; }
+            if (action == "start" || action == "off")
+            {
+                if (TooMany()) { Fail(res, 403, "locked"); return; }
+                if (password.Length > 100 || !Same(HashOf(password, a.Salt), a.Hash)) { Missed(); Fail(res, 403, "wrongnow"); return; }
+            }
+            if (action == "start")
+            {
+                byte[] key = new byte[20];
+                using (RandomNumberGenerator r = RandomNumberGenerator.Create()) r.GetBytes(key);
+                a.OtpNew = Convert.ToBase64String(ProtectedData.Protect(key, OtpPurpose, DataProtectionScope.LocalMachine));
+                secret = ToBase32(key);
+            }
+            else if (action == "confirm")
+            {
+                long step = Matched(a.OtpNew, Text(d, "code"), 0);
+                if (step == 0) { Fail(res, 400, "badcode"); return; }
+                a.OtpKey = a.OtpNew;
+                a.OtpNew = null;
+                a.OtpUsed = step;
+                a.OtpMiss = 0;
+            }
+            else if (action == "off") { a.OtpKey = a.OtpNew = null; a.OtpUsed = 0; a.OtpMiss = 0; }
+            else { Fail(res, 400, "bad"); return; }
+            SaveAccounts(file, all);
+        }
+        Send(res, 200, secret == null ? "{\"ok\":true}" : "{\"secret\":\"" + secret + "\"}");
+    }
+
+    // 없는 아이디인지, 등록하지 않은 계정인지, 번호가 틀렸는지는 구분해 알려주지 않는다
+    static void Recover(HttpRequest req, HttpResponse res, string file, string body)
+    {
+        Dictionary<string, object> d = Parse(body);
+        string next = Text(d, "next");
+        if (!GoodPassword(next)) { Fail(res, 400, "short"); return; }
+        Account a;
+        lock (Gate)
+        {
+            if (DateTime.UtcNow - otpSince > TimeSpan.FromHours(1)) otpFails = 0;
+            if (otpFails >= MaxOtpHour) { Fail(res, 403, "otplocked"); return; }
+            List<Account> all = LoadAccounts(file);
+            a = Find(all, Text(d, "user"));
+            long step = a == null || a.OtpMiss >= MaxOtpMiss ? 0 : Matched(a.OtpKey, Text(d, "code"), a.OtpUsed);
+            if (step == 0)
+            {
+                if (otpFails++ == 0) otpSince = DateTime.UtcNow;
+                if (a != null && a.OtpKey != null && a.OtpMiss < MaxOtpMiss) { a.OtpMiss++; SaveAccounts(file, all); }
+                Fail(res, 403, "wrongotp");
+                return;
+            }
+            a.OtpUsed = step;
+            a.OtpMiss = 0;
+            SetPassword(a, next);
+            SaveAccounts(file, all);
+        }
+        SignIn(req, res, a);
+    }
+
+    // 맞으면 그 번호의 시각(30초 단위), 아니면 0. 시계가 조금 달라도 되게 앞뒤 30초까지 받고, 한 번 쓴 번호는 다시 받지 않는다.
+    static long Matched(string box, string code, long used)
+    {
+        code = code.Replace(" ", "");
+        if (box == null || code.Length != 6) return 0;
+        byte[] key;
+        try { key = ProtectedData.Unprotect(Convert.FromBase64String(box), OtpPurpose, DataProtectionScope.LocalMachine); }
+        catch (CryptographicException) { return 0; } // 다른 PC에서 옮겨 온 파일
+        long now = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds / 30;
+        for (long step = now - 1; step <= now + 1; step++) if (step > used && Same(code, CodeAt(key, step))) return step;
+        return 0;
+    }
+    static string CodeAt(byte[] key, long step)
+    {
+        byte[] count = BitConverter.GetBytes(step);
+        if (BitConverter.IsLittleEndian) Array.Reverse(count);
+        using (HMACSHA1 h = new HMACSHA1(key))
+        {
+            byte[] x = h.ComputeHash(count);
+            int at = x[19] & 15;
+            return (((x[at] & 127) << 24 | x[at + 1] << 16 | x[at + 2] << 8 | x[at + 3]) % 1000000).ToString("D6");
+        }
+    }
+    static string ToBase32(byte[] data)
+    {
+        StringBuilder s = new StringBuilder();
+        int hold = 0, bits = 0;
+        foreach (byte b in data)
+        {
+            hold = (hold << 8 | b) & 0xFFFF;
+            for (bits += 8; bits >= 5; bits -= 5) s.Append(Base32[hold >> (bits - 5) & 31]);
+        }
+        return s.ToString(); // 20바이트는 32글자로 나누어떨어진다
+    }
+
     // 로그인과 비밀번호 확인이 틀린 횟수를 함께 센다. Gate 안에서만 부른다.
     static bool TooMany()
     {
@@ -379,6 +495,7 @@ IF @now IS NOT NULL SELECT @now;";
                 Fail(res, 403, "wrong");
                 return;
             }
+            if (a.OtpMiss > 0) { a.OtpMiss = 0; SaveAccounts(file, all); }
         }
         SignIn(req, res, a);
     }

@@ -1,6 +1,8 @@
 data.json
 data.json.*
 .iis-proxy-enabled-by-app
+.iis-applied
+public/version.json
 node_modules/
 .claude/
 public/web.config

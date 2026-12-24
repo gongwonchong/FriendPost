@@ -130,6 +130,9 @@ const WHY = {
   waiting: '가입했어요. 시스템 관리자가 권한을 주면 이웃 목록을 볼 수 있어요.',
   wrong: '아이디나 비밀번호가 맞지 않아요.',
   wrongnow: '지금 비밀번호가 맞지 않아요.',
+  badcode: 'OTP 번호가 맞지 않아요. 새로 바뀐 번호로 다시 해 보고, 휴대폰과 설치한 PC의 시계가 맞는지 확인해 주세요.',
+  wrongotp: '아이디나 OTP 번호가 맞지 않거나, OTP를 등록하지 않은 계정이에요. 한 번 쓴 번호는 다시 쓸 수 없어요.',
+  otplocked: 'OTP 번호를 여러 번 틀려서 막혔어요. 한 시간 뒤에 다시 해 주세요.',
   locked: '여러 번 틀려서 잠시 막혔어요. 10분 뒤에 다시 해 주세요.',
   changed: '다른 브라우저와 동시에 바꿨어요. 다시 해 주세요.',
   login: '아이디나 비밀번호가 맞지 않거나, SQL Server가 SQL 로그인을 받지 않아요.',
@@ -414,6 +417,8 @@ return {
   join: (info) => db('POST', '?join', JSON.stringify(info)), // 회원가입. 권한은 시스템 관리자가 준다
   accounts: (info) => (info ? db('POST', '?accounts', JSON.stringify(info)) : db('GET', '?accounts')),
   password: (info) => db('POST', '?password', JSON.stringify(info)), // 본인 비밀번호 바꾸기
+  otp: (info) => db('POST', '?otp', JSON.stringify(info)), // 인증 앱 등록과 해제
+  recover: (info) => db('POST', '?recover', JSON.stringify(info)), // 비밀번호를 잊었을 때 OTP로 새로 정하기
   login: (info) => db('POST', '?login', JSON.stringify(info)), // 비밀번호는 남기지 않고, 서버가 준 로그인 표시만 쿠키에 남는다
   // 다른 기기(pc=false)에서 로그아웃하면 자기 브라우저에 있던 목록으로 돌아간다. 이 PC는 계속 같은 목록을 쓴다.
   logout: (pc) => queued(async () => {

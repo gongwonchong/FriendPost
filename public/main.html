@@ -131,9 +131,12 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .acc { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .acc span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .acc small { display: block; color: var(--sub); }
-#joinForm, #pwForm { display: grid; gap: 10px; }
-#joinForm label, #pwForm label { display: grid; gap: 3px; font-size: 13px; }
-#joinErr, #pwErr { color: var(--warn); }
+#joinForm, #pwForm, #otpForm, #lostForm { display: grid; gap: 10px; }
+#joinForm label, #pwForm label, #otpForm label, #lostForm label { display: grid; gap: 3px; font-size: 13px; }
+#otpStep { display: grid; gap: 10px; }
+#otpQr { justify-self: center; width: 220px; height: 220px; background: #fff; }
+#otpKey { overflow-wrap: anywhere; user-select: all; }
+#joinErr, #pwErr, #otpErr, #lostErr { color: var(--warn); }
 #cMain { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; min-height: 240px; }
 #members { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; margin-top: 8px; }
 .mem { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -264,6 +267,32 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
     <div class="row"><button type="button" id="pwNo">취소</button><button class="primary" id="pwGo">바꾸기</button></div>
   </form>
 </dialog>
+<dialog id="otpDlg" aria-labelledby="otpT">
+  <form id="otpForm">
+    <h2 id="otpT">OTP 등록</h2>
+    <p id="otpInfo"></p>
+    <label id="otpPassBox">지금 비밀번호<input id="otpPass" type="password" autocomplete="current-password" maxlength="100"></label>
+    <div id="otpStep" hidden>
+      <canvas id="otpQr" role="img" aria-label="인증 앱으로 찍을 QR 코드"></canvas>
+      <p>QR을 찍을 수 없으면 인증 앱에 이 키를 직접 넣으세요.<br><code id="otpKey"></code></p>
+      <label>인증 앱에 나온 6자리 번호<input id="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+    </div>
+    <p id="otpErr" role="alert"></p>
+    <div class="row"><button type="button" id="otpNo">취소</button><button class="primary" id="otpGo">다음</button></div>
+  </form>
+</dialog>
+<dialog id="lostDlg" aria-labelledby="lostT">
+  <form id="lostForm">
+    <h2 id="lostT">비밀번호 찾기</h2>
+    <p>미리 등록한 인증 앱의 번호로 확인하고 새 비밀번호를 정합니다. OTP를 등록하지 않았다면 시스템 관리자에게 알려 주세요.</p>
+    <label>아이디<input id="lostUser" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="50"></label>
+    <label>인증 앱에 나온 6자리 번호<input id="lostCode" inputmode="numeric" autocomplete="one-time-code" required maxlength="7"></label>
+    <label>새 비밀번호 (8자 이상)<input id="lostNext" type="password" autocomplete="new-password" required minlength="8" maxlength="100"></label>
+    <label>새 비밀번호 확인<input id="lostAgain" type="password" autocomplete="new-password" required maxlength="100"></label>
+    <p id="lostErr" role="alert"></p>
+    <div class="row"><button type="button" id="lostNo">취소</button><button class="primary" id="lostGo">바꾸고 로그인</button></div>
+  </form>
+</dialog>
 <dialog id="addDlg" class="page" aria-labelledby="addT">
   <div class="phead"><h2 id="addT">설정</h2><button id="addDone">닫기</button></div>
   <div class="pbody">
@@ -297,10 +326,11 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
           <label>비밀번호<input id="keyPass" type="password" autocomplete="current-password" maxlength="100"></label>
           <button class="primary" id="keyGo">로그인</button>
           <button type="button" id="joinOpen">회원가입</button>
+          <button type="button" class="plain" id="lostOpen">비밀번호 찾기</button>
         </form>
-        <button id="acOpen" hidden>계정 관리</button><button id="pwOpen" hidden>비밀번호 바꾸기</button><button id="keyOff" hidden>로그아웃</button>
+        <button id="acOpen" hidden>계정 관리</button><button id="pwOpen" hidden>비밀번호 바꾸기</button><button id="otpOpen" hidden>OTP 등록</button><button id="keyOff" hidden>로그아웃</button>
       </section></div>
-      <section class="backup"><h3>업데이트</h3><p id="upInfo" role="status">GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.</p><button id="upRun">업데이트</button></section>
+      <section class="backup"><h3>업데이트</h3><p id="upVer"></p><p id="upInfo" role="status">GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.</p><button id="upRun">업데이트</button></section>
       <section><h3>데이터</h3><button id="stOpen">저장소 관리</button></section>
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
@@ -741,6 +771,7 @@ function openAdd() {
   document.querySelector(`#themes input[value=${themePref()}]`).checked = true;
   document.querySelector(`#openIn input[value=${winMode() ? 'window' : 'frame'}]`).checked = true;
   showStore();
+  showVersion();
   loadMe().then(async () => { if (api.mode() === 'mssql' && me.admin && me.pc) await loadConfig(); showStore(); }).catch((e) => { editing = true; showStore(dbWhy(e)); }); // 접속 정보를 읽지 못하면 다시 입력할 수 있게 한다
   say('');
   renderGroups();
@@ -877,26 +908,28 @@ $('openIn').onchange = (e) => {
   localStorage.setItem('open', e.target.value);
 };
 $('themes').onchange = (e) => { localStorage.setItem('theme', e.target.value); applyTheme(); };
-// 업데이트: iis-connect.bat이 등록해 둔 주소로 update.bat을 실행하고, 화면 파일이 바뀌면 새로 연다
-const served = () => Promise.all(['./', 'main.html', 'install.html', 'data.js'].map((u) => fetch(u, { cache: 'no-store' }).then((r) => { if (!r.ok) throw Error(r.status); return r.text(); }))).then((t) => t.join('\n'));
+// 업데이트: iis-connect.bat이 등록해 둔 주소로 update.bat을 실행한다. 버전 비교는 검은 창(update.ps1)이 하고,
+// 여기서는 iis-connect.ps1이 남긴 version.json이 바뀌면 화면을 새로 연다
+const appliedVersion = () => fetch('version.json', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+async function showVersion() {
+  const v = await appliedVersion();
+  $('upVer').textContent = v?.commit ? `적용된 버전: ${v.commit.slice(0, 7)} (${v.date})${v.changed ? ', 커밋하지 않은 수정 포함' : ''}` : '적용된 버전: 기록 없음';
+  return v;
+}
 $('upRun').onclick = async () => {
   const info = $('upInfo');
   await loadMe();
   if (!me.admin || !me.pc) return;
   $('upRun').disabled = true;
-  try {
-    const before = await served();
-    location.href = 'friendpost-update:run';
-    info.textContent = '브라우저와 Windows가 물으면 허용해 주세요. 새 화면이 있으면 자동으로 다시 열립니다.';
-    for (const end = Date.now() + 90000; Date.now() < end;) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const now = await served().catch(() => before); // 반영하는 동안 IIS가 잠깐 응답하지 않을 수 있다
-      if (now === before) continue;
-      await new Promise((r) => setTimeout(r, 1500)); // 나머지 파일까지 복사되기를 기다린다
-      return location.reload();
-    }
-    info.textContent = '바뀐 화면이 없어요. 검은 창에 완료가 나왔다면 이미 최신이고, 실패가 나왔다면 거기 적힌 이유를 확인해 주세요.';
-  } catch { info.textContent = '서버가 응답하지 않아요. 앱을 설치한 PC에서 update.bat을 직접 실행해 주세요.'; }
+  const before = await showVersion();
+  location.href = 'friendpost-update:run';
+  info.textContent = '브라우저와 Windows가 물으면 허용해 주세요. 적용된 버전과 비교한 결과는 검은 창에 나오고, 새 버전이 적용되면 이 화면이 자동으로 다시 열립니다.';
+  for (const end = Date.now() + 90000; Date.now() < end;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const now = await appliedVersion(); // 반영하는 동안 IIS가 잠깐 응답하지 않을 수 있다
+    if (now && now.at !== before?.at) return location.reload();
+  }
+  info.textContent = '적용된 버전이 바뀌지 않았어요. 이미 최신인지, 멈춘 이유가 있는지는 검은 창에 나와 있습니다. 창이 뜨지 않았다면 update.bat을 직접 실행해 주세요.';
   $('upRun').disabled = false;
 };
 $('bSave').onclick = () => {
@@ -940,8 +973,9 @@ function showMe(msg) {
   $('keyT').textContent = first ? '시스템 관리자 계정 만들기' : '로그인';
   $('keyGo').textContent = first ? '시스템 관리자 만들기' : '로그인';
   $('keyPass').autocomplete = first ? 'new-password' : 'current-password';
-  $('keyOff').hidden = $('pwOpen').hidden = !me.user;
-  $('joinOpen').hidden = first;
+  $('keyOff').hidden = $('pwOpen').hidden = $('otpOpen').hidden = !me.user;
+  $('otpOpen').textContent = me.otp ? 'OTP 해제' : 'OTP 등록';
+  $('joinOpen').hidden = $('lostOpen').hidden = first;
   $('acOpen').hidden = !me.admin;
   $('acOpen').textContent = me.pending ? `계정 관리 (대기 ${me.pending})` : '계정 관리';
   $('upRun').disabled = !me.admin || !me.pc;
@@ -1038,14 +1072,18 @@ $('keyForm').onsubmit = async (e) => {
     await (me.account ? api.login(info) : api.first(info));
     moving = false;
     $('keyPass').value = '';
-    if (dbDown) await start();
-    await loadMe();
-    // 로그인하면 바로 함께 쓰는 목록으로 바꾼다. 아직 MSSQL에 연결하지 않았으면 이 PC에서는 접속 정보 칸이 나온다
-    if (api.where() === 'db') openAdd();
-    else try { await useDb(); } catch (err) { if (!me.pc || err.why !== 'setup') throw err; pane = 'store'; openAdd(); }
-  } catch (err) { $('keyInfo').textContent = err.why === 'setup' ? '로그인했어요. 앱을 설치한 PC에서 MSSQL에 연결하면 같은 목록을 볼 수 있어요.' : dbWhy(err); }
+    await signedIn();
+  } catch (err) { signInError(err); }
   $('keyGo').disabled = false;
 };
+async function signedIn() {
+  if (dbDown) await start();
+  await loadMe();
+  // 로그인하면 바로 함께 쓰는 목록으로 바꾼다. 아직 MSSQL에 연결하지 않았으면 이 PC에서는 접속 정보 칸이 나온다
+  if (api.where() === 'db') openAdd();
+  else try { await useDb(); } catch (err) { if (!me.pc || err.why !== 'setup') throw err; pane = 'store'; openAdd(); }
+}
+function signInError(err) { $('keyInfo').textContent = err.why === 'setup' ? '로그인했어요. 앱을 설치한 PC에서 MSSQL에 연결하면 같은 목록을 볼 수 있어요.' : dbWhy(err); }
 // ---------- 계정 관리 ----------
 const ROLES = { wait: '권한 대기', user: '일반 계정', admin: '시스템 관리자' };
 // 자기 계정은 바꾸거나 지울 수 없다
@@ -1101,6 +1139,123 @@ $('pwForm').onsubmit = async (e) => {
     $('keyInfo').textContent = '비밀번호를 바꿨어요. 다른 기기에서는 새 비밀번호로 다시 로그인해 주세요.';
   } catch (err) { $('pwErr').textContent = dbWhy(err); }
   $('pwGo').disabled = false;
+};
+// ---------- OTP ----------
+// QR 코드(바이트 모드, 오류 정정 L, 버전 1~9). 키가 밖으로 나가지 않도록 외부 서비스 없이 직접 그린다.
+function qr(text) {
+  const bytes = [...new TextEncoder().encode(text)];
+  // 버전마다: 전체 코드워드, 블록당 오류 정정 코드워드, 블록 수, 정렬 무늬 위치
+  const V = [[26, 7, 1, []], [44, 10, 1, [6, 18]], [70, 15, 1, [6, 22]], [100, 20, 1, [6, 26]], [134, 26, 1, [6, 30]], [172, 18, 2, [6, 34]], [196, 20, 2, [6, 22, 38]], [242, 24, 2, [6, 24, 42]], [292, 30, 2, [6, 26, 46]]];
+  const v = V.findIndex(([all, ec, n]) => all - ec * n >= bytes.length + 2) + 1;
+  if (!v) throw new Error('QR에 담기에는 너무 길다');
+  const [all, ec, blocks, align] = V[v - 1], room = all - ec * blocks, size = 17 + 4 * v;
+  // 데이터: 모드 0100, 길이 8비트, 내용, 끝 0000, 나머지는 EC 11로 채운다
+  const nib = [4, bytes.length >> 4, bytes.length & 15, ...bytes.flatMap((b) => [b >> 4, b & 15]), 0];
+  const data = [];
+  for (let i = 0; i < nib.length; i += 2) data.push(nib[i] << 4 | nib[i + 1]);
+  for (let i = 0; data.length < room; i++) data.push(i % 2 ? 0x11 : 0xec);
+  // 오류 정정(GF(256), 0x11d)
+  const mul = (a, b) => { let r = 0; for (; b; b >>= 1) { if (b & 1) r ^= a; a = a << 1 ^ (a & 128 ? 0x11d : 0); } return r; };
+  let gen = [1];
+  for (let i = 0, x = 1; i < ec; i++, x = mul(x, 2)) gen = [...gen, 0].map((g, k) => g ^ (k ? mul(gen[k - 1], x) : 0));
+  const parts = Array.from({ length: blocks }, (_, i) => data.slice(i * room / blocks, (i + 1) * room / blocks));
+  const fix = parts.map((p) => {
+    const rem = [...p, ...Array(ec).fill(0)];
+    for (let i = 0; i < p.length; i++) { const f = rem[i]; for (let k = 0; k <= ec; k++) rem[i + k] ^= mul(gen[k], f); }
+    return rem.slice(p.length);
+  });
+  const mix = (list) => list[0].flatMap((_, i) => list.map((p) => p[i]));
+  const words = [...mix(parts), ...mix(fix)];
+  // 무늬 놓기
+  const m = Array.from({ length: size }, () => Array(size).fill(null));
+  const put = (r, c, on) => { if (r >= 0 && c >= 0 && r < size && c < size) m[r][c] = on ? 1 : 0; };
+  for (const [r, c] of [[3, 3], [3, size - 4], [size - 4, 3]])
+    for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const d = Math.max(Math.abs(x), Math.abs(y)); put(r + y, c + x, d !== 2 && d !== 4); }
+  for (const r of align) for (const c of align) {
+    if (m[r][c] !== null) continue; // 모서리 무늬와 겹치는 자리
+    for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) put(r + y, c + x, Math.max(Math.abs(x), Math.abs(y)) !== 1);
+  }
+  for (let i = 8; i < size - 8; i++) { put(6, i, i % 2 === 0); put(i, 6, i % 2 === 0); }
+  const bch = (value, bits, poly) => { let r = value << bits; for (let i = 31 - Math.clz32(r); i >= bits; i = 31 - Math.clz32(r)) r ^= poly << (i - bits); return value << bits | r; };
+  const fmt = bch(1 << 3, 10, 0x537) ^ 0x5412; // 오류 정정 L, 마스크 0
+  for (let i = 0; i < 15; i++) {
+    const on = fmt >> i & 1;
+    if (i < 8) { put(i < 6 ? i : i + 1, 8, on); put(8, size - 1 - i, on); } else { put(8, i === 8 ? 7 : 14 - i, on); put(size - 15 + i, 8, on); }
+  }
+  put(size - 8, 8, 1);
+  if (v >= 7) { const info = bch(v, 12, 0x1f25); for (let i = 0; i < 18; i++) { const a = Math.floor(i / 3), b = size - 11 + i % 3; put(a, b, info >> i & 1); put(b, a, info >> i & 1); } }
+  let n = 0;
+  for (let right = size - 1, up = true; right > 0; right -= 2, up = !up) {
+    if (right === 6) right--;
+    for (let i = 0; i < size; i++) for (const c of [right, right - 1]) {
+      const r = up ? size - 1 - i : i;
+      if (m[r][c] !== null) continue;
+      m[r][c] = (words[n >> 3] >> (7 - (n & 7)) & 1) ^ ((r + c) % 2 === 0 ? 1 : 0);
+      n++;
+    }
+  }
+  return m;
+}
+function drawQr(canvas, text) {
+  const m = qr(text), dot = 6, edge = 4;
+  canvas.width = canvas.height = (m.length + edge * 2) * dot;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = '#000';
+  m.forEach((row, r) => row.forEach((on, c) => { if (on) g.fillRect((c + edge) * dot, (r + edge) * dot, dot, dot); }));
+}
+$('otpOpen').onclick = () => {
+  $('otpT').textContent = me.otp ? 'OTP 해제' : 'OTP 등록';
+  $('otpInfo').textContent = me.otp ? '해제하면 비밀번호를 잊었을 때 OTP로 다시 정할 수 없습니다.' : '비밀번호를 잊었을 때 휴대폰의 인증 앱(Google Authenticator, Microsoft Authenticator 등)으로 새로 정할 수 있습니다. 평소 로그인에는 묻지 않습니다.';
+  $('otpGo').textContent = me.otp ? '해제하기' : '다음';
+  $('otpStep').hidden = true;
+  $('otpPassBox').hidden = false;
+  $('otpErr').textContent = '';
+  $('otpDlg').showModal();
+};
+$('otpNo').onclick = () => $('otpDlg').close();
+$('otpDlg').onclose = () => { $('otpForm').reset(); $('otpKey').textContent = ''; $('otpQr').width = 0; }; // 키를 화면에 남기지 않는다
+$('otpForm').onsubmit = async (e) => {
+  e.preventDefault();
+  $('otpGo').disabled = true;
+  $('otpErr').textContent = '';
+  try {
+    if ($('otpStep').hidden && !me.otp) {
+      const { secret } = await api.otp({ action: 'start', password: $('otpPass').value });
+      const name = encodeURIComponent(me.user);
+      drawQr($('otpQr'), `otpauth://totp/FriendPost${name.length > 100 ? '' : ':' + name}?secret=${secret}&issuer=FriendPost`);
+      $('otpKey').textContent = secret.match(/.{4}/g).join(' ');
+      $('otpPass').value = '';
+      $('otpPassBox').hidden = true;
+      $('otpStep').hidden = false;
+      $('otpInfo').textContent = '인증 앱으로 QR을 찍고, 앱에 나온 번호를 넣으면 등록이 끝납니다. 이 키를 아는 사람은 비밀번호를 바꿀 수 있으니 남에게 보여주지 마세요.';
+      $('otpGo').textContent = '등록하기';
+      $('otpCode').focus();
+    } else {
+      const off = me.otp;
+      await api.otp(off ? { action: 'off', password: $('otpPass').value } : { action: 'confirm', code: $('otpCode').value });
+      $('otpDlg').close();
+      await loadMe();
+      $('keyInfo').textContent = off ? 'OTP를 해제했어요. 인증 앱에 남은 FriendPost 항목은 지워도 됩니다.' : 'OTP를 등록했어요. 비밀번호를 잊으면 로그인 칸의 비밀번호 찾기를 누르세요.';
+    }
+  } catch (err) { $('otpErr').textContent = dbWhy(err); }
+  $('otpGo').disabled = false;
+};
+$('lostOpen').onclick = () => { $('lostForm').reset(); $('lostUser').value = $('keyUser').value; $('lostErr').textContent = ''; $('lostDlg').showModal(); };
+$('lostNo').onclick = () => $('lostDlg').close();
+$('lostDlg').onclose = () => $('lostForm').reset();
+$('lostForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if ($('lostNext').value !== $('lostAgain').value) { $('lostErr').textContent = '새 비밀번호 확인이 서로 달라요.'; return; }
+  $('lostGo').disabled = true;
+  $('lostErr').textContent = '';
+  try {
+    await api.recover({ user: $('lostUser').value, code: $('lostCode').value, next: $('lostNext').value });
+    $('lostDlg').close();
+    await signedIn().then(() => toast('새 비밀번호로 바꾸고 로그인했어요.'), signInError);
+  } catch (err) { $('lostErr').textContent = dbWhy(err); }
+  $('lostGo').disabled = false;
 };
 $('keyOff').onclick = async () => {
   try {
