@@ -344,15 +344,6 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
           <label><input type="radio" name="theme" value="dark">다크</label>
         </div>
       </section>
-      <section class="backup">
-        <h3 id="openT">글 여는 방식</h3>
-        <div class="themes" id="openIn" role="radiogroup" aria-labelledby="openT">
-          <label><input type="radio" name="openIn" value="frame">화면 안</label>
-          <label><input type="radio" name="openIn" value="window">네이버 창</label>
-        </div>
-        <p>네이버 창은 글 자리에 맞춰 뜨고, 로그인이 유지되어 공감도 누를 수 있습니다.</p>
-        <p id="ffTip" hidden>Firefox에서는 화면 안에서도 로그인할 수 있습니다. Firefox 설정의 개인 정보 및 보안에서 쿠키의 예외 관리를 열고 https://naver.com을 허용으로 추가하세요.</p>
-      </section>
       <section class="backup"><h3>업데이트</h3><p id="upVer"></p><p id="upInfo" role="status">GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.</p><button id="upRun">업데이트</button></section>
       <section><h3>데이터</h3><button id="stOpen">저장소 관리</button></section>
     </nav>
@@ -586,14 +577,10 @@ const postUrl = (p) => `https://blog.naver.com/${p.blogId}/${p.logNo}`;
 const commentUrl = (p) => `https://m.blog.naver.com/CommentList.naver?blogId=${p.blogId}&logNo=${p.logNo}`;
 const frame = (title, src) => h('iframe', { title, src, sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox' });
 const readUrl = (p) => (mode === 'pc' ? postUrl(p) : `https://m.blog.naver.com/PostView.naver?blogId=${p.blogId}&logNo=${p.logNo}`);
-// 글 여는 방식: 화면 안(iframe) 또는 글 자리에 맞춰 띄운 네이버 창. 기기마다 따로 정한다.
-// Edge와 Chrome은 iframe에 로그인 정보를 보내지 않으므로 창이 기본이다. Firefox는 쿠키 예외에 네이버를 넣으면 보내므로 화면 안이 기본이다.
-// 휴대폰에서는 창 크기를 맞출 수 없어 화면 안이 기본이다.
-const FIREFOX = /firefox/i.test(navigator.userAgent);
-function winMode() {
-  const v = localStorage.getItem('open');
-  return v === 'window' || (v !== 'frame' && !FIREFOX && matchMedia('(pointer: fine)').matches);
-}
+// 글은 본문 자리에 맞춰 띄운 네이버 창으로 연다. 브라우저가 iframe에는 로그인 정보를 보내지 않아 공감을 누를 수 없기 때문이다.
+// 휴대폰처럼 창 크기를 맞출 수 없는 기기에서만 화면 안(iframe)에 넣는다.
+const winMode = () => matchMedia('(pointer: fine)').matches;
+localStorage.removeItem('open'); // 예전에 고르던 글 여는 방식
 let readWin = null;
 let readKey = ''; // 네이버 창에 열려 있는 글과 보기 방식
 function showRead() {
@@ -787,7 +774,6 @@ function openAdd() {
   $('myId').value = S.myId || '';
   $('addText').value = '';
   document.querySelector(`#themes input[value=${themePref()}]`).checked = true;
-  document.querySelector(`#openIn input[value=${winMode() ? 'window' : 'frame'}]`).checked = true;
   showStore();
   showVersion();
   loadMe().then(async () => { if (api.mode() === 'mssql' && me.admin && me.pc) await loadConfig(); showStore(); }).catch((e) => { editing = true; showStore(dbWhy(e)); }); // 접속 정보를 읽지 못하면 다시 입력할 수 있게 한다
@@ -917,11 +903,6 @@ $('addOk').onclick = async () => {
   if (!ids.length) return say('블로그 아이디나 주소를 찾지 못했어요.');
   $('addText').value = '';
   await addIds(ids);
-};
-$('ffTip').hidden = !FIREFOX;
-$('openIn').onchange = (e) => {
-  select(null);
-  localStorage.setItem('open', e.target.value);
 };
 $('themes').onchange = (e) => { localStorage.setItem('theme', e.target.value); applyTheme(); };
 // 업데이트: iis-connect.bat이 등록해 둔 주소로 update.bat을 실행한다. 버전 비교는 검은 창(update.ps1)이 하고,
