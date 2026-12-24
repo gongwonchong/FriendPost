@@ -3,3 +3,4 @@ data.json.*
 .iis-proxy-enabled-by-app
 node_modules/
 .claude/
+public/web.config

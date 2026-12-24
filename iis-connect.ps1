@@ -1,18 +1,36 @@
-﻿# IIS만으로 http://localhost/FriendPost 에서 이웃 새 글을 엽니다. 되돌리기: -Remove
-# 화면 파일을 IIS 사이트의 FriendPost 폴더에 복사하고, 네이버 주소 세 개만 대신 받아 줍니다(ARR).
-# -TestFile 은 IIS를 건드리지 않고 지정한 web.config 파일만 고쳐 보는 점검용입니다.
-param([switch]$Remove, [string]$TestFile, [switch]$Elevated)
+﻿# IIS에 이웃 새 글을 설치하거나 이미 설치된 곳을 새 버전으로 바꿉니다. 되돌리기: -Remove
+# 필요한 것은 모두 앱 폴더 안(화면 파일 두 개와 web.config)에 두므로, 폴더 이름이나 도메인이 바뀌어도 그대로 동작합니다.
+# -TestRoot 는 IIS를 건드리지 않고 지정한 폴더를 사이트 폴더로 여겨 파일만 고쳐 보는 점검용입니다.
+param([switch]$Remove, [string]$TestRoot, [switch]$Elevated)
 $ErrorActionPreference = 'Stop'
 $RulePrefix = 'NeighborFeed-'
-$VDir = 'FriendPost'
+$DefaultFolder = 'FriendPost'
+$Source = Join-Path $PSScriptRoot 'public'
 $Id = '([a-z0-9_-]{2,40})'
+# 앱 폴더를 기준으로 한 주소. 네이버의 정해진 공개 주소 세 개만 대신 받아 준다(ARR).
 $Rules = @(
   @('rss',   "^naver/rss/$Id\.xml$", 'https://rss.blog.naver.com/{R:1}.xml'),
   @('list',  "^naver/list/$Id/(\d{1,4})$", 'https://blog.naver.com/PostTitleListAsync.naver?blogId={R:1}&viewdate=&currentPage={R:2}&categoryNo=0&parentCategoryNo=0&countPerPage=30'),
   @('count', "^naver/count/$Id/(\d{1,4})$", 'https://m.blog.naver.com/api/blogs/{R:1}/post-list?categoryNo=0&itemCount=30&page={R:2}')
 )
 
-function Edit-WebConfig([string]$File, [bool]$Delete) {
+# ---------- 파일 ----------
+# 고치기 전 내용을 기억해 두었다가 문제가 생기면 모두 되돌린다
+$Undo = [ordered]@{}
+function Save-Undo([string]$File) {
+  if ($Undo.Contains($File)) { return }
+  $Undo[$File] = if (Test-Path -LiteralPath $File) { , [IO.File]::ReadAllBytes($File) } else { $null }
+}
+function Restore-Undo {
+  foreach ($file in @($Undo.Keys)) {
+    if ($null -ne $Undo[$file]) { [IO.File]::WriteAllBytes($file, $Undo[$file]) }
+    elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+  }
+}
+function Test-HasRules([string]$File) { (Test-Path -LiteralPath $File) -and (Select-String -LiteralPath $File -SimpleMatch $RulePrefix -Quiet) }
+
+function Add-Rules([string]$File) {
+  Save-Undo $File
   $xml = New-Object System.Xml.XmlDocument
   if (Test-Path -LiteralPath $File) { $xml.Load($File) } else { $xml.LoadXml('<configuration/>') }
   $node = $xml.DocumentElement
@@ -21,35 +39,108 @@ function Edit-WebConfig([string]$File, [bool]$Delete) {
     if (-not $next) { $next = $node.AppendChild($xml.CreateElement($name)) }
     $node = $next
   }
-  # 예전 버전(4780번으로 넘기거나 localhost 첫 화면을 차지하던 규칙)도 이름이 같은 머리말이라 함께 지워진다
   foreach ($old in @($node.SelectNodes("rule[starts-with(@name,'$RulePrefix')]"))) { [void]$node.RemoveChild($old) }
-  if (-not $Delete) {
-    # 이 PC에서 localhost로 들어온 GET 요청만 처리한다. 다른 기기의 접속과 나머지 주소는 원래 IIS 그대로다.
-    $last = $null
-    foreach ($r in $Rules) {
-      $part = $xml.CreateDocumentFragment()
-      $to = [Security.SecurityElement]::Escape($r[2])
-      $part.InnerXml = "<rule name=`"$RulePrefix$($r[0])`" stopProcessing=`"true`"><match url=`"$($r[1])`" /><conditions logicalGrouping=`"MatchAll`"><add input=`"{HTTP_HOST}`" pattern=`"^localhost$`" /><add input=`"{REMOTE_ADDR}`" pattern=`"^(127\.0\.0\.1|::1)$`" /><add input=`"{REQUEST_METHOD}`" pattern=`"^GET$`" /></conditions><action type=`"Rewrite`" url=`"$to`" appendQueryString=`"false`" /></rule>"
-      $rule = $part.FirstChild
-      if ($last) { [void]$node.InsertAfter($rule, $last) } else { [void]$node.PrependChild($rule) }
-      $last = $rule
-    }
+  # 이 앱의 화면이 보낸 GET 요청만 받는다. 다른 웹사이트는 이 머리글을 붙여 보낼 수 없다(CORS).
+  $last = $null
+  foreach ($r in $Rules) {
+    $part = $xml.CreateDocumentFragment()
+    $to = [Security.SecurityElement]::Escape($r[2])
+    $part.InnerXml = "<rule name=`"$RulePrefix$($r[0])`" stopProcessing=`"true`"><match url=`"$($r[1])`" /><conditions logicalGrouping=`"MatchAll`"><add input=`"{REQUEST_METHOD}`" pattern=`"^GET$`" /><add input=`"{HTTP_X_FRIENDPOST}`" pattern=`"^1$`" /></conditions><action type=`"Rewrite`" url=`"$to`" appendQueryString=`"false`" /></rule>"
+    $rule = $part.FirstChild
+    if ($last) { [void]$node.InsertAfter($rule, $last) } else { [void]$node.PrependChild($rule) }
+    $last = $rule
   }
   $xml.Save($File)
 }
 
-# 화면 파일 두 개를 사이트 폴더 안 FriendPost에 넣거나 뺀다. 다른 파일은 건드리지 않는다.
-function Set-AppFiles([string]$Root, [bool]$Delete) {
-  $to = Join-Path $Root $VDir
-  $page = Join-Path $to 'index.html'
-  if ((Test-Path -LiteralPath $page) -and -not (Select-String -LiteralPath $page -SimpleMatch 'data.js' -Quiet)) { throw "이 앱의 것이 아닌 파일이 있습니다: $page" }
-  if (-not $Delete) { New-Item -ItemType Directory -Force -Path $to | Out-Null }
-  foreach ($name in 'index.html', 'data.js') {
-    $target = Join-Path $to $name
-    if (-not $Delete) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot "public\$name") $target -Force }
-    elseif (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target }
+# 이 앱의 규칙만 지운다. 다른 설정은 그대로 두고, 이 앱 때문에 생긴 빈 칸만 치운다.
+function Remove-Rules([string]$File, [bool]$DeleteIfEmpty) {
+  if (-not (Test-HasRules $File)) { return }
+  Save-Undo $File
+  $xml = New-Object System.Xml.XmlDocument
+  $xml.Load($File)
+  foreach ($old in @($xml.SelectNodes("//rule[starts-with(@name,'$RulePrefix')]"))) {
+    $node = $old.ParentNode
+    [void]$node.RemoveChild($old)
+    while ($node -ne $xml.DocumentElement -and -not $node.HasChildNodes -and $node.Attributes.Count -eq 0) { $up = $node.ParentNode; [void]$up.RemoveChild($node); $node = $up }
   }
-  if ($Delete -and (Test-Path -LiteralPath $to) -and -not (Get-ChildItem -LiteralPath $to -Force)) { Remove-Item -LiteralPath $to }
+  if ($DeleteIfEmpty -and -not $xml.DocumentElement.HasChildNodes) { Remove-Item -LiteralPath $File } else { $xml.Save($File) }
+}
+
+function Install-App([string]$Dir) {
+  $page = Join-Path $Dir 'index.html'
+  if ((Test-Path -LiteralPath $page) -and -not (Test-App $Dir)) { throw "이 앱의 것이 아닌 파일이 있습니다: $page" }
+  New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+  if ((Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\') -ne $Source) {
+    foreach ($name in 'index.html', 'data.js') {
+      $to = Join-Path $Dir $name
+      Save-Undo $to
+      Copy-Item -LiteralPath (Join-Path $Source $name) $to -Force
+    }
+  }
+  Add-Rules (Join-Path $Dir 'web.config')
+}
+function Uninstall-App([string]$Dir) {
+  Remove-Rules (Join-Path $Dir 'web.config') $true
+  if ((Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\') -eq $Source) { return }
+  foreach ($name in 'index.html', 'data.js') { $f = Join-Path $Dir $name; Save-Undo $f; Remove-Item -LiteralPath $f }
+}
+
+# ---------- 설치된 곳 찾기 ----------
+function Test-App([string]$Dir) {
+  $data = Join-Path $Dir 'data.js'
+  (Test-Path -LiteralPath (Join-Path $Dir 'index.html')) -and (Test-Path -LiteralPath $data) -and (Select-String -LiteralPath $data -SimpleMatch "const STORE = 'friendpost'" -Quiet)
+}
+# 사이트 폴더 자체와 바로 아래 폴더에서 이 앱을 찾는다. 폴더 이름은 무엇이든 된다.
+function Find-App($Places) {
+  $seen = @{}
+  foreach ($p in $Places) {
+    if (-not (Test-Path -LiteralPath $p.Dir)) { continue }
+    $dirs = @([pscustomobject]@{ Dir = $p.Dir.TrimEnd('\'); Path = $p.Path })
+    $dirs += @(Get-ChildItem -LiteralPath $p.Dir -Directory -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ Dir = $_.FullName; Path = "$($p.Path)$($_.Name)/" } })
+    foreach ($d in $dirs) {
+      if ($seen[$d.Dir] -or -not (Test-App $d.Dir)) { continue }
+      $seen[$d.Dir] = $true
+      [pscustomobject]@{ Dir = $d.Dir; Path = $d.Path; Site = $p.Site }
+    }
+  }
+}
+
+# ---------- 확인 ----------
+function Get-Address($Site) {
+  foreach ($b in $Site.bindings.Collection) {
+    if ($b.protocol -ne 'http' -or $b.bindingInformation -notmatch '^(.*):(\d+):(.*)$') { continue }
+    $ip = $Matches[1]; $port = $Matches[2]; $name = $Matches[3] -replace '^\*', 'www'
+    if ($ip -in '', '*', '0.0.0.0', '[::]') { $ip = '127.0.0.1' }
+    if (-not $name) { $name = if ($ip -eq '127.0.0.1') { 'localhost' } else { $ip } }
+    if ($port -ne '80') { $name += ":$port" }
+    return [pscustomobject]@{ Connect = "http://${ip}:$port"; Name = $name }
+  }
+}
+function Get-Page($Address, [string]$Path) {
+  try {
+    $q = [Net.WebRequest]::Create($Address.Connect + $Path)
+    $q.Host = $Address.Name; $q.Timeout = 25000; $q.AllowAutoRedirect = $false; $q.Proxy = $null
+    $q.Headers.Add('X-FriendPost', '1')
+    $r = $q.GetResponse()
+    try { $text = (New-Object IO.StreamReader($r.GetResponseStream(), [Text.Encoding]::UTF8)).ReadToEnd(); return @{ Code = [int]$r.StatusCode; Text = $text } } finally { $r.Close() }
+  } catch {
+    $e = $_.Exception.GetBaseException(); $c = 0
+    if ($e -is [Net.WebException] -and $e.Response) { $c = [int]$e.Response.StatusCode; $e.Response.Close() }
+    return @{ Code = $c; Text = '' }
+  }
+}
+function Confirm-App($Address, [string]$Path, [string]$BlogId) {
+  $page = Get-Page $Address $Path
+  if ($page.Code -in 301, 302, 307, 308, 401) { return "확인하지 못했습니다. 이 사이트가 다른 주소나 로그인으로 넘깁니다 (코드 $($page.Code))." }
+  if ($page.Code -ne 200 -or $page.Text -notmatch 'data\.js') { throw "화면이 열리지 않습니다 (코드 $($page.Code))." }
+  $data = Get-Page $Address "${Path}data.js"
+  if ($data.Code -ne 200) { throw "data.js가 열리지 않습니다 (코드 $($data.Code))." }
+  $rss = Get-Page $Address "${Path}naver/rss/$BlogId.xml"
+  if ($rss.Code -ne 200 -or $rss.Text -notmatch '<rss') { throw "IIS가 네이버 글을 받아 오지 못합니다 (코드 $($rss.Code))." }
+  $list = Get-Page $Address "${Path}naver/list/$BlogId/1"
+  if ($list.Code -eq 200 -and $list.Text -match 'postList') { return '화면, 네이버 글, 오래된 글과 댓글 수 모두 됩니다.' }
+  return "화면과 네이버 글은 됩니다. 오래된 글과 댓글 수는 안 됩니다 (코드 $($list.Code))."
 }
 
 # 설정 창의 업데이트 버튼이 여는 주소(friendpost-update:)를 현재 Windows 사용자에게 등록하거나 지운다.
@@ -63,12 +154,28 @@ function Set-UpdateLink([string]$Scheme, [string]$Bat, [bool]$Delete) {
   Set-Item -LiteralPath "$key\shell\open\command" -Value "`"$Bat`""
 }
 
-function Get-Page([string]$Path) {
-  try { $r = Invoke-WebRequest "http://localhost$Path" -UseBasicParsing -TimeoutSec 25; $text = if ($r.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($r.Content) } else { [string]$r.Content }; return @{ Code = [int]$r.StatusCode; Text = $text } }
-  catch { $c = 0; if ($_.Exception.Response) { $c = [int]$_.Exception.Response.StatusCode }; return @{ Code = $c; Text = '' } }
+# 파일을 고치는 부분. 고친 앱 목록을 돌려준다.
+function Update-Files($Places, $Default, [bool]$Delete) {
+  $apps = @(Find-App $Places)
+  if (-not $apps -and -not $Delete) { $apps = @($Default) }
+  foreach ($a in $apps) { if ($Delete) { Uninstall-App $a.Dir } else { Install-App $a.Dir } }
+  # 예전 버전이 사이트 전체 설정에 넣어 둔 규칙은 이제 필요 없다. 같은 파일의 다른 규칙은 그대로 둔다.
+  foreach ($p in $Places) {
+    $file = Join-Path $p.Dir 'web.config'
+    if (($apps | Where-Object { $_.Dir -eq $p.Dir.TrimEnd('\') }) -or -not (Test-HasRules $file)) { continue }
+    $backup = "$file.backup-$(Get-Date -Format yyyyMMdd-HHmmss)"
+    Copy-Item -LiteralPath $file $backup
+    Write-Host "예전 규칙 정리: $file (백업: $backup)"
+    Remove-Rules $file $false
+  }
+  return $apps
 }
 
-if ($TestFile) { Set-AppFiles (Split-Path $TestFile) $Remove.IsPresent; Edit-WebConfig $TestFile $Remove.IsPresent; return }
+if ($TestRoot) {
+  $root = (Resolve-Path -LiteralPath $TestRoot).ProviderPath
+  Update-Files @([pscustomobject]@{ Dir = $root; Path = '/'; Site = $null }) ([pscustomobject]@{ Dir = (Join-Path $root $DefaultFolder); Path = "/$DefaultFolder/"; Site = $null }) $Remove.IsPresent | ForEach-Object { "$($_.Path)" }
+  return
+}
 
 # 관리자 창은 다른 계정일 수 있으므로, 권한을 올리기 전에 지금 사용자에게 등록한다
 if (-not $Elevated) {
@@ -86,53 +193,53 @@ if (-not $admin) {
 
 try {
   Import-Module WebAdministration
-  $site = Get-Website | Where-Object { $_.State -eq 'Started' -and ($_.bindings.Collection | Where-Object { $_.protocol -eq 'http' -and $_.bindingInformation -match ':80:(localhost)?$' }) } | Select-Object -First 1
-  if (-not $site) { throw '80번 포트를 쓰는 IIS 사이트를 찾지 못했습니다.' }
-  $root = [Environment]::ExpandEnvironmentVariables($site.physicalPath)
-  $file = Join-Path $root 'web.config'
-  Write-Host "대상 사이트: $($site.Name) ($file)"
-
-  $had = Test-Path -LiteralPath $file
-  $backup = "$file.backup-$(Get-Date -Format yyyyMMdd-HHmmss)"
-  if ($had) { Copy-Item -LiteralPath $file $backup; Write-Host "백업: $backup" }
+  $sites = @(Get-Website | Where-Object { $_.State -eq 'Started' })
+  $places = foreach ($s in $sites) {
+    [pscustomobject]@{ Dir = [Environment]::ExpandEnvironmentVariables($s.physicalPath); Path = '/'; Site = $s }
+    foreach ($v in @(Get-WebApplication -Site $s.Name) + @(Get-WebVirtualDirectory -Site $s.Name -Application '/')) {
+      if ($v -and $v.PhysicalPath) { [pscustomobject]@{ Dir = [Environment]::ExpandEnvironmentVariables($v.PhysicalPath); Path = '/' + $v.path.Trim('/') + '/'; Site = $s } }
+    }
+  }
+  $http = @($sites | Where-Object { Get-Address $_ })
+  $site = @($http | Where-Object { $_.bindings.Collection | Where-Object { $_.protocol -eq 'http' -and $_.bindingInformation -match ':80:(localhost)?$' } }) + $http | Select-Object -First 1
+  if (-not $site) { throw '실행 중인 IIS 사이트를 찾지 못했습니다.' }
+  $default = [pscustomobject]@{ Dir = (Join-Path ([Environment]::ExpandEnvironmentVariables($site.physicalPath)) $DefaultFolder); Path = "/$DefaultFolder/"; Site = $site }
 
   $proxy = @{ PSPath = 'MACHINE/WEBROOT/APPHOST'; Filter = 'system.webServer/proxy'; Name = 'enabled' }
   $flag = Join-Path $PSScriptRoot '.iis-proxy-enabled-by-app'
-  if ($Remove) {
-    Edit-WebConfig $file $true
-    Set-AppFiles $root $true
-    if (Test-Path -LiteralPath $flag) { Set-WebConfigurationProperty @proxy -Value $false; Remove-Item -LiteralPath $flag }
-    Write-Host '연결을 해제했습니다.'
-  } else {
-    $wasOn = (Get-WebConfigurationProperty @proxy).Value
-    try {
-      if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $true; Set-Content -LiteralPath $flag '1' }
-      $existed = Test-Path -LiteralPath (Join-Path $root "$VDir\index.html")
-      Set-AppFiles $root $false
-      Edit-WebConfig $file $false
-      # 실제로 열리는지 확인하고, 하나라도 안 되면 아래에서 원래대로 되돌린다
-      Start-Sleep -Seconds 1
-      $page = Get-Page "/$VDir/"
-      if ($page.Code -ne 200 -or $page.Text -notmatch 'data\.js') { throw "화면이 열리지 않습니다 (코드 $($page.Code))." }
-      $data = Get-Page "/$VDir/data.js"
-      if ($data.Code -ne 200) { throw "data.js가 열리지 않습니다 (코드 $($data.Code))." }
-      $testId = ''
+  $wasOn = (Get-WebConfigurationProperty @proxy).Value
+  try {
+    if ($Remove) {
+      $apps = @(Update-Files $places $default $true)
+      foreach ($a in $apps) { if ((Test-Path -LiteralPath $a.Dir) -and -not (Get-ChildItem -LiteralPath $a.Dir -Force)) { Remove-Item -LiteralPath $a.Dir } }
+      if (Test-Path -LiteralPath $flag) {
+        # 같은 기능을 쓰는 다른 규칙(예: Gitea)이 있으면 켜 둔다
+        $others = @($places | Where-Object { $f = Join-Path $_.Dir 'web.config'; (Test-Path -LiteralPath $f) -and (Select-String -LiteralPath $f -Pattern 'type="Rewrite"\s+url="https?://' -Quiet) })
+        if (-not $others) { Set-WebConfigurationProperty @proxy -Value $false }
+        Remove-Item -LiteralPath $flag
+      }
+      Write-Host '연결을 해제했습니다.'
+    } else {
+      $blogId = ''
       $dataFile = Join-Path $PSScriptRoot 'data.json'
-      if (Test-Path -LiteralPath $dataFile) { $my = (Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 | ConvertFrom-Json).myId; if ($my) { $testId = $my } }
-      if (-not $testId) { $testId = Read-Host '확인에 쓸 네이버 블로그 아이디(내 블로그)를 적어 주세요' }
-      $rss = Get-Page "/naver/rss/$testId.xml"
-      if ($rss.Code -ne 200 -or $rss.Text -notmatch '<rss') { throw "IIS가 네이버 글을 받아 오지 못합니다 (코드 $($rss.Code))." }
-      $list = Get-Page "/naver/list/$testId/1"
-      if ($list.Code -eq 200 -and $list.Text -match 'postList') { Write-Host '확인: 화면, 네이버 글, 오래된 글과 댓글 수 모두 됩니다.' }
-      else { Write-Host "확인: 화면과 네이버 글은 됩니다. 오래된 글과 댓글 수는 안 됩니다 (코드 $($list.Code))." -ForegroundColor Yellow }
-      Write-Host "완료: 주소창에 localhost/$VDir 를 치면 됩니다." -ForegroundColor Green
-    } catch {
-      if ($had) { Copy-Item -LiteralPath $backup $file -Force } elseif (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
-      if (-not $existed) { Set-AppFiles $root $true }
-      if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $false; Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue }
-      Write-Host '문제가 생겨 원래 설정으로 되돌렸습니다.'
-      throw
+      if (Test-Path -LiteralPath $dataFile) { $my = (Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 | ConvertFrom-Json).myId; if ($my) { $blogId = $my } }
+      if (-not $blogId) { $blogId = Read-Host '확인에 쓸 네이버 블로그 아이디(내 블로그)를 적어 주세요' }
+      if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $true; Set-Content -LiteralPath $flag '1' }
+      $apps = @(Update-Files $places $default $false)
+      Start-Sleep -Seconds 1
+      # 실제로 열리는지 확인하고, 하나라도 안 되면 아래에서 원래대로 되돌린다
+      foreach ($a in $apps) {
+        $address = Get-Address $a.Site
+        if (-not $address) { Write-Host "$($a.Dir): http 주소가 없는 사이트라 확인하지 못했습니다." -ForegroundColor Yellow; continue }
+        Write-Host "http://$($address.Name)$($a.Path) - $(Confirm-App $address $a.Path $blogId)"
+      }
+      Write-Host '완료: 위 주소로 열면 됩니다.' -ForegroundColor Green
     }
+  } catch {
+    Restore-Undo
+    if (-not $Remove -and -not $wasOn) { Set-WebConfigurationProperty @proxy -Value $false; Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue }
+    Write-Host '문제가 생겨 원래 설정으로 되돌렸습니다.'
+    throw
   }
 } catch { Write-Host "실패: $($_.Exception.Message)" -ForegroundColor Red }
 Read-Host '엔터를 누르면 닫힙니다'

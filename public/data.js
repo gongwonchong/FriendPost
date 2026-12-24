@@ -36,19 +36,12 @@ function load() {
   return !!text;
 }
 function save() { localStorage.setItem(STORE, JSON.stringify(state)); }
-async function init() {
-  if (load()) return;
-  // 예전(Node.js) 버전이 아직 켜져 있으면 거기 있던 목록을 한 번 옮겨 온다
-  try {
-    const res = await fetch('/api/state', { signal: AbortSignal.timeout(3000) });
-    if (res.ok) { state = clean(await res.json()); save(); }
-  } catch { /* 없으면 빈 목록으로 시작한다 */ }
-}
+async function init() { load(); }
 
 // ---------- 네이버에서 받기 ----------
-// 브라우저는 네이버를 직접 읽을 수 없어(CORS) IIS가 아래 세 주소만 대신 받아 준다. 이 PC의 쿠키는 보내지 않는다.
+// 브라우저는 네이버를 직접 읽을 수 없어(CORS) IIS가 아래 세 주소만 대신 받아 준다. 앱 폴더 기준 주소라 폴더 이름이나 도메인이 바뀌어도 된다. 이 PC의 쿠키는 보내지 않는다.
 async function naver(path, ms) {
-  const res = await fetch('/naver/' + path, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(ms) });
+  const res = await fetch('naver/' + path, { headers: { 'X-FriendPost': '1' }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(ms) });
   if (!res.ok) throw new Error('응답 ' + res.status);
   return res;
 }

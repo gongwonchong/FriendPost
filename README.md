@@ -29,16 +29,28 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 
 폴더는 어디에 두어도 됩니다.
 
-### 4. localhost에 연결하기
+### 4. IIS에 연결하기
 
 1. `iis-connect.bat`을 더블클릭하고 관리자 권한을 허용합니다.
-2. 창에 **완료**가 나오면 브라우저 주소창에 `localhost/FriendPost`를 입력합니다. `localhost` 첫 화면은 건드리지 않습니다.
+2. 창에 **완료**가 나오면 브라우저 주소창에 `localhost/FriendPost`를 입력합니다. `localhost` 첫 화면과 다른 페이지는 건드리지 않습니다.
 
 **실패**가 나오면 원래 IIS 설정으로 되돌려집니다. 1, 2단계가 끝났는지 확인하고 다시 실행하세요.
 
 연결할 때 화면 파일이 IIS 폴더(보통 `C:\inetpub\wwwroot\FriendPost`)로 복사됩니다. 새 버전은 설정 창의 **업데이트** 버튼(또는 `update.bat`)으로 받습니다. GitHub에서 최신 소스를 받은 뒤 `iis-connect.bat`까지 이어서 실행합니다. `git clone`으로 받은 폴더에서만 되고, 커밋하지 않은 수정이 있으면 덮어쓰지 않고 멈춥니다.
 
 `public` 폴더를 직접 고쳤거나 ZIP으로 새로 받았거나 폴더를 옮겼다면 `iis-connect.bat`을 다시 실행하세요.
+
+### 주소를 바꾸고 싶다면
+
+필요한 것은 모두 앱 폴더(`C:\inetpub\wwwroot\FriendPost`) 안에 있어서 주소가 바뀌어도 그대로 동작합니다.
+
+- **폴더 이름 바꾸기**: 폴더를 `Friend`로 바꾸면 `localhost/Friend`로 열립니다.
+- **도메인 쓰기**: IIS 관리자에서 사이트를 추가하고 실제 경로를 앱 폴더로, 호스트 이름을 `friendpost.example.com`처럼 지정합니다. 도메인이 이 PC를 가리키게 하는 설정은 따로 해야 합니다.
+
+바꾼 뒤에도 업데이트는 옮긴 곳을 찾아 반영합니다(사이트 폴더 자체나 바로 아래 폴더).
+
+- 이웃 목록은 도메인마다 따로 저장되므로, 도메인을 바꾸면 백업 저장·불러오기로 옮깁니다. 폴더 이름만 바꾸면 그대로 남습니다.
+- 이 PC에 접속할 수 있는 다른 기기에서도 화면이 열리고 네이버 공개 글을 받을 수 있습니다. 내 이웃 목록은 보이지 않습니다. 인터넷에 공개한다면 IIS에서 접속을 제한하세요.
 
 ## 처음 사용하기
 
@@ -55,7 +67,7 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 
 - `public/index.html`: 화면
 - `public/data.js`: 네이버 글 받기와 이웃 목록 저장
-- `iis-connect.ps1`: 화면 파일을 IIS에 복사하고, 네이버 주소 세 개(RSS, 글 목록, 댓글 수)를 이 PC의 `localhost`에만 연결
+- `iis-connect.ps1`: 화면 파일을 IIS에 복사하고, 네이버 주소 세 개(RSS, 글 목록, 댓글 수)를 앱 폴더에 연결
 - `update.ps1`: GitHub에서 최신 소스를 받고 `iis-connect.bat` 실행
 
 이웃 목록과 완료 표시는 쓰는 브라우저(localStorage)에만 저장됩니다. 다른 브라우저나 PC로 옮기려면 설정의 백업 저장·불러오기를 씁니다.

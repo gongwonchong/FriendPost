@@ -222,7 +222,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
           <label><input type="radio" name="theme" value="dark">다크</label>
         </div>
       </section>
-      <section class="backup"><h3>업데이트</h3><p id="upInfo" role="status">GitHub에서 최신 소스를 받아 localhost에 반영합니다.</p><button id="upRun">업데이트</button></section>
+      <section class="backup"><h3>업데이트</h3><p id="upInfo" role="status">GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.</p><button id="upRun">업데이트</button></section>
       <section class="backup"><h3>백업</h3><p>이웃 목록은 이 브라우저에만 저장됩니다.</p><button id="bSave">백업 저장</button><button id="bLoad">백업 불러오기</button><input type="file" id="bFile" accept=".json,application/json" hidden></section>
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
@@ -729,7 +729,7 @@ $('upRun').onclick = async () => {
       return location.reload();
     }
     info.textContent = '바뀐 화면이 없어요. 검은 창에 완료가 나왔다면 이미 최신이고, 실패가 나왔다면 거기 적힌 이유를 확인해 주세요.';
-  } catch { info.textContent = 'localhost가 응답하지 않아요. update.bat을 직접 실행해 주세요.'; }
+  } catch { info.textContent = '서버가 응답하지 않아요. 앱을 설치한 PC에서 update.bat을 직접 실행해 주세요.'; }
   $('upRun').disabled = false;
 };
 $('bSave').onclick = () => {
