@@ -1,5 +1,5 @@
 ﻿# IIS에 이웃 새 글을 설치하거나 이미 설치된 곳을 새 버전으로 바꿉니다. 되돌리기: -Remove
-# 필요한 것은 모두 앱 폴더 안(화면 파일 두 개와 web.config)에 두므로, 폴더 이름이나 도메인이 바뀌어도 그대로 동작합니다.
+# 필요한 것은 모두 앱 폴더 안(화면 파일과 web.config)에 두므로, 폴더 이름이나 도메인이 바뀌어도 그대로 동작합니다.
 # -TestRoot 는 IIS를 건드리지 않고 지정한 폴더를 사이트 폴더로 여겨 파일만 고쳐 보는 점검용입니다.
 param([switch]$Remove, [string]$TestRoot, [switch]$Elevated)
 $ErrorActionPreference = 'Stop'
@@ -72,7 +72,7 @@ function Install-App([string]$Dir) {
   if ((Test-Path -LiteralPath $page) -and -not (Test-App $Dir)) { throw "이 앱의 것이 아닌 파일이 있습니다: $page" }
   New-Item -ItemType Directory -Force -Path $Dir | Out-Null
   if ((Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\') -ne $Source) {
-    foreach ($name in 'store.ashx', 'data.js', 'index.html') {
+    foreach ($name in 'store.ashx', 'data.js', 'install.html', 'main.html', 'index.html') {
       $to = Join-Path $Dir $name
       Save-Undo $to
       Copy-Item -LiteralPath (Join-Path $Source $name) $to -Force
@@ -83,7 +83,7 @@ function Install-App([string]$Dir) {
 function Uninstall-App([string]$Dir) {
   Remove-Rules (Join-Path $Dir 'web.config') $true
   if ((Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\') -eq $Source) { return }
-  foreach ($name in 'index.html', 'data.js', 'store.ashx', 'App_Data\friendpost-db.dat', 'App_Data\friendpost-accounts.json') { $f = Join-Path $Dir $name; if (Test-Path -LiteralPath $f) { Save-Undo $f; Remove-Item -LiteralPath $f } }
+  foreach ($name in 'index.html', 'main.html', 'install.html', 'data.js', 'store.ashx', 'App_Data\friendpost-db.dat', 'App_Data\friendpost-accounts.json') { $f = Join-Path $Dir $name; if (Test-Path -LiteralPath $f) { Save-Undo $f; Remove-Item -LiteralPath $f } }
   $data = Join-Path $Dir 'App_Data'
   if ((Test-Path -LiteralPath $data) -and -not (Get-ChildItem -LiteralPath $data -Force)) { Remove-Item -LiteralPath $data }
 }
@@ -146,8 +146,10 @@ function Confirm-App($Address, [string]$Path, [string]$BlogId) {
   $page = Get-Page $Address $Path
   if ($page.Code -in 301, 302, 307, 308, 401) { return "확인하지 못했습니다. 이 사이트가 다른 주소나 로그인으로 넘깁니다 (코드 $($page.Code))." }
   if ($page.Code -ne 200 -or $page.Text -notmatch 'data\.js') { throw "화면이 열리지 않습니다 (코드 $($page.Code))." }
-  $data = Get-Page $Address "${Path}data.js"
-  if ($data.Code -ne 200) { throw "data.js가 열리지 않습니다 (코드 $($data.Code))." }
+  foreach ($name in 'install.html', 'main.html', 'data.js') {
+    $file = Get-Page $Address "$Path$name"
+    if ($file.Code -ne 200) { throw "$name 파일이 열리지 않습니다 (코드 $($file.Code))." }
+  }
   $rss = Get-Page $Address "${Path}naver/rss/$BlogId.xml"
   if ($rss.Code -ne 200 -or $rss.Text -notmatch '<rss') { throw "IIS가 네이버 글을 받아 오지 못합니다 (코드 $($rss.Code))." }
   $list = Get-Page $Address "${Path}naver/list/$BlogId/1"

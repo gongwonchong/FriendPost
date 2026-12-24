@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이웃 새 글 설치</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23156082'/%3E%3Cpath d='M8 7h16a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-8l-6 5v-5H8a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z' fill='%23fff'/%3E%3Cpath d='M10 12.5h12M10 17h7' stroke='%23196b24' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+<script>
+const theme = localStorage.getItem('theme');
+document.documentElement.dataset.theme = theme === 'light' || theme === 'dark' ? theme : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+</script>
+<style>
+:root { color-scheme: light; --blue: #156082; --green: #196b24; --panel: #fff; --ink: #18242b; --sub: #55656f; --line: #d3dce1; --bg: #eef2f4; --focus: #156082; --warn: #a3391c; }
+:root[data-theme=dark] { color-scheme: dark; --blue: #12485f; --green: #1f7a2c; --panel: #1b2429; --ink: #e6ecef; --sub: #a3b3bc; --line: #35434b; --bg: #11171a; --focus: #7cc0de; --warn: #f0936f; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; padding: 16px; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 15px/1.5 Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+main { width: min(480px, 100%); background: var(--panel); border: 1px solid var(--line); }
+h1 { margin: 0; padding: 14px 20px; background: var(--blue); color: #fff; font-size: 20px; }
+section, form { display: grid; gap: 12px; padding: 20px; }
+h2 { margin: 0; font-size: 17px; }
+p { margin: 0; color: var(--sub); font-size: 14px; }
+#info { padding: 0 20px 20px; color: var(--warn); }
+#info:empty { display: none; }
+button, input { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); padding: 8px 12px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--sub); }
+button:disabled { opacity: .55; cursor: default; }
+button.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+.pick { display: grid; gap: 4px; padding: 14px; text-align: left; }
+.pick span { color: var(--sub); font-size: 14px; }
+label { display: grid; gap: 4px; font-size: 14px; }
+input { width: 100%; }
+.row { display: flex; justify-content: flex-end; gap: 8px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>이웃 새 글 설치</h1>
+  <section id="pick" hidden>
+    <h2>이웃 목록을 어디에 저장할까요?</h2>
+    <button class="pick" id="json"><b>JSON</b><span>이 기기의 브라우저에만 저장되어 다른 기기에서는 볼 수 없습니다. 로그인이 필요 없습니다.</span></button>
+    <button class="pick" id="sql"><b>MSSQL</b><span>데이터베이스에 저장되어 다른 기기에서도 로그인하면 같은 목록을 볼 수 있습니다. IIS의 ASP.NET 4.8과 SQL Server가 필요합니다.</span></button>
+    <p>JSON으로 시작해도 나중에 설정에서 MSSQL로 옮길 수 있습니다.</p>
+  </section>
+  <form id="account" hidden>
+    <h2 id="acT"></h2>
+    <p id="acP"></p>
+    <label>아이디<input id="user" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="50"></label>
+    <label>비밀번호<input id="pass" type="password" required maxlength="100"></label>
+    <div class="row"><button type="button" class="back">취소</button><button class="primary">다음</button></div>
+  </form>
+  <form id="db" hidden>
+    <h2>SQL Server 연결</h2>
+    <p>데이터베이스가 없으면 새로 만들고, 비어 있으면 이 브라우저의 이웃 목록을 옮깁니다.</p>
+    <label>주소<input id="server" placeholder=".\SQLEXPRESS" autocomplete="off" spellcheck="false" required maxlength="200"></label>
+    <label>아이디<input id="dbUser" autocomplete="off" spellcheck="false" required></label>
+    <label>비밀번호<input id="dbPass" type="password" autocomplete="off" required></label>
+    <label>데이터베이스<input id="name" value="FriendPost" autocomplete="off" spellcheck="false" required maxlength="100"></label>
+    <div class="row"><button type="button" class="back">취소</button><button class="primary">연결하고 설치 완료</button></div>
+  </form>
+  <p id="info" role="status"></p>
+</main>
+<!-- 브라우저에 남은 옛 data.js가 섞이지 않게 항상 새로 받는다 -->
+<script>document.write(`<script src="data.js?v=${Date.now()}"><\/script>`);</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const say = (text) => { $('info').textContent = text; };
+let hasAccount = false;
+function show(step, focus) {
+  for (const id of ['pick', 'account', 'db']) $(id).hidden = id !== step;
+  say('');
+  if (focus) $(focus).focus();
+}
+const finish = () => { api.installed(); return api.go('main.html'); };
+// 버튼을 두 번 누르지 못하게 하고, 안 되면 이유를 보여준다
+async function run(job) {
+  const buttons = [...document.querySelectorAll('button')];
+  for (const b of buttons) b.disabled = true;
+  try { await job(); } catch (e) { say(e.db ? api.why(e) : '설치하지 못했어요. 브라우저의 저장 공간이 막혀 있는지 확인해 주세요.'); }
+  for (const b of buttons) b.disabled = false;
+}
+// MSSQL: 시스템 관리자 계정 → SQL Server 연결. 중간에 닫았으면 남은 단계부터 이어서 한다
+async function nextSql() {
+  const me = await api.setup();
+  if (!me.pc) throw { db: true, why: 'remote' };
+  hasAccount = me.account;
+  if (me.admin) {
+    const c = await api.dbConfig();
+    if (c.ready) { $('server').value = c.server; $('dbUser').value = c.user; $('name').value = c.database; }
+    return show('db', 'server');
+  }
+  $('acT').textContent = hasAccount ? '시스템 관리자로 로그인' : '시스템 관리자 계정 만들기';
+  $('acP').textContent = hasAccount ? '이미 만든 시스템 관리자 계정으로 로그인하면 이어서 설치합니다.' : '업데이트, SQL 접속 정보, 계정 관리는 이 계정으로만 할 수 있습니다. 비밀번호는 8자 이상으로 정해 주세요.';
+  $('pass').autocomplete = hasAccount ? 'current-password' : 'new-password';
+  show('account', 'user');
+  if (me.user) say(api.why({ why: 'admin' }));
+}
+$('json').onclick = () => run(finish);
+$('sql').onclick = () => run(nextSql);
+$('account').onsubmit = (e) => {
+  e.preventDefault();
+  run(async () => {
+    await api[hasAccount ? 'login' : 'first']({ user: $('user').value, password: $('pass').value });
+    $('pass').value = '';
+    await nextSql();
+  });
+};
+$('db').onsubmit = (e) => {
+  e.preventDefault();
+  run(async () => {
+    say('연결하는 중…');
+    await api.dbConnect({ server: $('server').value, user: $('dbUser').value, password: $('dbPass').value, database: $('name').value });
+    $('dbPass').value = '';
+    // 취소하면 연결만 해 두고, 이 브라우저는 자기 목록을 그대로 쓴다
+    await api.use((there, here) => confirm(`MSSQL에 이웃 ${there.neighbors.length}명이 이미 저장돼 있어요. 그 목록을 쓸까요?\n이 브라우저의 목록 ${here.neighbors.length}명은 합쳐지지 않아요. 필요하면 취소하고 설정에서 먼저 백업해 주세요.`));
+    await finish();
+  });
+};
+for (const b of document.querySelectorAll('.back')) b.onclick = () => show('pick', 'sql');
+
+(async () => {
+  if (await api.needInstall()) show('pick'); else api.go('main.html');
+})();
+</script>
+</body>
+</html>

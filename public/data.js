@@ -1,4 +1,4 @@
-// 이웃 새 글의 데이터 쪽: 네이버 글 받기, 이웃 목록 저장. 화면(index.html)은 아래 api만 쓴다.
+// 이웃 새 글의 데이터 쪽: 네이버 글 받기, 이웃 목록 저장. 화면(index, install, main.html)은 아래 api만 쓴다.
 'use strict';
 const api = (() => {
 const CACHE_MS = 5 * 60 * 1000;
@@ -114,6 +114,43 @@ const use = (choose) => queued(async () => {
   localStorage.setItem(WHERE, where);
   return true;
 });
+
+// 서버가 알려준 이유를 화면에 보여줄 말로 바꾼다
+const WHY = {
+  setup: '설정의 저장소 관리에서 MSSQL 주소와 아이디, 비밀번호를 입력해 주세요.',
+  remote: 'SQL 접속 정보는 앱을 설치한 PC에서만 바꿀 수 있어요.',
+  noaccount: '아직 계정이 없어요. 앱을 설치한 PC의 설정에서 시스템 관리자 계정을 먼저 만들어 주세요.',
+  signin: '설정에서 로그인해 주세요.',
+  admin: '시스템 관리자만 할 수 있어요.',
+  short: '아이디를 적고, 비밀번호는 8자 이상으로 정해 주세요.',
+  exists: '이미 있는 아이디예요.',
+  many: '계정은 50개까지 만들 수 있어요.',
+  nouser: '없는 계정이에요. 목록을 다시 열어 주세요.',
+  keepadmin: '시스템 관리자 계정은 지울 수 없어요.',
+  wrong: '아이디나 비밀번호가 맞지 않아요.',
+  locked: '여러 번 틀려서 잠시 막혔어요. 10분 뒤에 다시 해 주세요.',
+  changed: '다른 브라우저와 동시에 바꿨어요. 다시 해 주세요.',
+  login: '아이디나 비밀번호가 맞지 않거나, SQL Server가 SQL 로그인을 받지 않아요.',
+  permission: '이 아이디로는 데이터베이스를 열거나 만들 수 없어요. 권한을 확인해 주세요.',
+  server: 'SQL Server에 연결하지 못했어요. 주소와 실행 상태를 확인해 주세요.',
+  write: '접속은 됐지만 접속 정보를 저장하지 못했어요. iis-connect.bat을 다시 실행해 주세요.',
+  empty: '빈칸을 모두 채워 주세요.',
+};
+const why = (e) => WHY[e.why] || (e.code === 404 ? 'IIS의 ASP.NET 4.8 기능이 필수입니다. Windows 기능 켜기/끄기 → 인터넷 정보 서비스 → World Wide Web 서비스 → 응용 프로그램 개발 기능에서 켠 뒤 다시 해 주세요.' : 'MSSQL 저장 기능이 응답하지 않아요.');
+
+// ---------- 설치 ----------
+// 앱을 설치한 PC에서 저장 방식을 아직 정하지 않았으면 install.html을 거친다. 다른 기기는 바로 main.html을 쓴다.
+const ASKED = 'friendpost-asked';
+async function needInstall() {
+  if (localStorage.getItem(ASKED) || where === 'db') return false;
+  try { const info = await setup(); return info.pc && !info.ready; } catch { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname); }
+}
+const installed = () => localStorage.setItem(ASKED, '1');
+// 업데이트한 뒤 브라우저에 남은 옛 화면이 열리지 않도록, 새것인지 확인하고 넘어간다
+async function go(page) {
+  await fetch(page, { cache: 'no-cache' }).catch(() => {});
+  location.replace(page);
+}
 
 // ---------- 네이버에서 받기 ----------
 // 브라우저는 네이버를 직접 읽을 수 없어(CORS) IIS가 아래 세 주소만 대신 받아 준다. 앱 폴더 기준 주소라 폴더 이름이나 도메인이 바뀌어도 된다. 이 PC의 쿠키는 보내지 않는다.
@@ -367,6 +404,10 @@ return {
   use,
   mode: () => mode,
   setup,
+  why,
+  needInstall,
+  installed,
+  go,
   first: (info) => db('POST', '?first', JSON.stringify(info)), // 처음 만드는 계정은 시스템 관리자가 된다
   accounts: (info) => (info ? db('POST', '?accounts', JSON.stringify(info)) : db('GET', '?accounts')),
   login: (info) => db('POST', '?login', JSON.stringify(info)), // 비밀번호는 남기지 않고, 서버가 준 로그인 표시만 쿠키에 남는다
