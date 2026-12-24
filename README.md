@@ -145,10 +145,18 @@ SSMS에서는 조회만 하세요. 직접 고치면 열려 있던 화면이 바�
 
 - `public/index.html`: 설치를 마쳤는지 보고 `install.html`이나 `main.html`로 보내는 첫 화면
 - `public/install.html`: 저장 방식을 정하는 설치 화면
-- `public/main.html`: 본 화면
+- `public/main.html`: 본 화면의 틀. 모양과 동작은 `public/app`에 나눠 두었습니다
+  - `main.css`: 모양
+  - `common.js`: 여러 화면이 함께 쓰는 도구와 상태
+  - `feed.js`: 왼쪽 피드(이웃 새 글, 내 글)
+  - `post.js`: 고른 글과 네이버 창(글창, 댓글창)
+  - `settings.js`: 설정 창(이웃 그룹, 댓글 관리, 테마, 업데이트, 저장소)
+  - `account.js`: 계정 창(로그인, 회원가입, 비밀번호, OTP, 계정 관리)
+  - `qr.js`: OTP를 등록할 때 보여주는 QR
+  - `main.js`: 시작. 다른 파일을 모두 읽은 뒤 마지막에 실행됩니다
 - `public/data.js`: 네이버 글 받기와 이웃 목록 저장
 - `public/store.ashx`: 로그인, 계정 관리, MSSQL 저장을 맡는 서버 파일
-- `iis-connect.ps1`: 화면 파일을 IIS에 복사하고, 네이버 주소 세 개(RSS, 글 목록, 댓글 수)를 앱 폴더에 연결
+- `iis-connect.ps1`: 화면 파일을 IIS에 복사하고, 네이버 주소 세 개(RSS, 글 목록, 댓글 수)를 앱 폴더에 연결. `public`에 파일을 더하면 이 파일의 `$AppFiles`에도 적어야 복사됩니다
 - `update.ps1`: GitHub에서 최신 소스를 받고, IIS에 적용된 버전과 다르면 `iis-connect.bat` 실행
 
 이웃 목록과 완료 표시는 쓰는 브라우저(localStorage)에 저장됩니다. MSSQL에 연결하면 입력한 SQL Server에 저장됩니다. JSON일 때 다른 브라우저나 PC로 옮기려면 설정의 **저장소 관리**에서 백업 저장·불러오기를 씁니다.

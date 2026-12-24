@@ -23,7 +23,7 @@ function Get-Difference([string]$Dir, [string]$Head) {
     return '적용된 버전이 최신 버전과 다릅니다.'
   }
   $public = Join-Path $PSScriptRoot 'public'
-  $names = @(Get-ChildItem -LiteralPath $public -File | Where-Object { $_.Name -notin 'web.config', 'version.json' } | ForEach-Object { $_.Name })
+  $names = @(Get-ChildItem -LiteralPath $public -File -Recurse | ForEach-Object { $_.FullName.Substring($public.Length + 1) } | Where-Object { $_ -notin 'web.config', 'version.json' })
   $bad = @($names | Where-Object { $to = Join-Path $Dir $_; -not (Test-Path -LiteralPath $to) -or (Get-FileHash -LiteralPath $to).Hash -ne (Get-FileHash -LiteralPath (Join-Path $public $_)).Hash })
   if ($bad) { return "버전은 같지만 파일이 다릅니다: $($bad -join ', ')" }
   $config = Join-Path $Dir 'web.config'

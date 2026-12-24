@@ -6,6 +6,10 @@ $ErrorActionPreference = 'Stop'
 $RulePrefix = 'NeighborFeed-'
 $DefaultFolder = 'FriendPost'
 $Source = Join-Path $PSScriptRoot 'public'
+# IIS에 복사할 파일. 서버 파일을 먼저, 첫 화면(index.html)을 마지막에 바꾼다. public에 파일을 더하면 여기에도 적는다.
+$AppFiles = @('store.ashx', 'data.js') +
+  @('main.css', 'common.js', 'feed.js', 'post.js', 'settings.js', 'qr.js', 'account.js', 'main.js' | ForEach-Object { "app\$_" }) +
+  @('install.html', 'main.html', 'index.html')
 $Id = '([a-z0-9_-]{2,40})'
 # 앱 폴더를 기준으로 한 주소. 네이버의 정해진 공개 주소 세 개만 대신 받아 준다(ARR).
 $Rules = @(
@@ -72,7 +76,8 @@ function Install-App([string]$Dir) {
   if ((Test-Path -LiteralPath $page) -and -not (Test-App $Dir)) { throw "이 앱의 것이 아닌 파일이 있습니다: $page" }
   New-Item -ItemType Directory -Force -Path $Dir | Out-Null
   if ((Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\') -ne $Source) {
-    foreach ($name in 'store.ashx', 'data.js', 'install.html', 'main.html', 'index.html') {
+    New-Item -ItemType Directory -Force -Path (Join-Path $Dir 'app') | Out-Null
+    foreach ($name in $AppFiles) {
       $to = Join-Path $Dir $name
       Save-Undo $to
       Copy-Item -LiteralPath (Join-Path $Source $name) $to -Force
@@ -83,9 +88,15 @@ function Install-App([string]$Dir) {
 function Uninstall-App([string]$Dir) {
   Remove-Rules (Join-Path $Dir 'web.config') $true
   if ((Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\') -eq $Source) { return }
-  foreach ($name in 'index.html', 'main.html', 'install.html', 'data.js', 'store.ashx', 'version.json', 'App_Data\friendpost-db.dat', 'App_Data\friendpost-accounts.json') { $f = Join-Path $Dir $name; if (Test-Path -LiteralPath $f) { Save-Undo $f; Remove-Item -LiteralPath $f } }
-  $data = Join-Path $Dir 'App_Data'
-  if ((Test-Path -LiteralPath $data) -and -not (Get-ChildItem -LiteralPath $data -Force)) { Remove-Item -LiteralPath $data }
+  foreach ($name in $AppFiles + 'version.json', 'App_Data\friendpost-db.dat', 'App_Data\friendpost-accounts.json') {
+    $f = Join-Path $Dir $name
+    if (Test-Path -LiteralPath $f) { Save-Undo $f; Remove-Item -LiteralPath $f }
+  }
+  # 비었을 때만 폴더를 지운다. 다른 파일이 있으면 그대로 둔다
+  foreach ($name in 'app', 'App_Data') {
+    $folder = Join-Path $Dir $name
+    if ((Test-Path -LiteralPath $folder) -and -not (Get-ChildItem -LiteralPath $folder -Force)) { Remove-Item -LiteralPath $folder }
+  }
 }
 
 # 적용한 버전을 앱 폴더의 version.json에 남긴다. 설정 창이 보여주고, update.ps1이 새 버전과 비교한다.
@@ -168,7 +179,7 @@ function Confirm-App($Address, [string]$Path, [string]$BlogId) {
   $page = Get-Page $Address $Path
   if ($page.Code -in 301, 302, 307, 308, 401) { return "확인하지 못했습니다. 이 사이트가 다른 주소나 로그인으로 넘깁니다 (코드 $($page.Code))." }
   if ($page.Code -ne 200 -or $page.Text -notmatch 'data\.js') { throw "화면이 열리지 않습니다 (코드 $($page.Code))." }
-  foreach ($name in 'install.html', 'main.html', 'data.js') {
+  foreach ($name in $AppFiles | Where-Object { $_ -notin 'store.ashx', 'index.html' } | ForEach-Object { $_ -replace '\\', '/' }) {
     $file = Get-Page $Address "$Path$name"
     if ($file.Code -ne 200) { throw "$name 파일이 열리지 않습니다 (코드 $($file.Code))." }
   }
