@@ -52,7 +52,8 @@ try {
   }
   if (-not $needed) {
     Write-Host '서버에 이미 최신 버전이 적용되어 있어 바꾸지 않았습니다.' -ForegroundColor Green
-    Read-Host '엔터를 누르면 닫힙니다'
+    Write-Host '5초 뒤 자동으로 닫힙니다.'
+    Start-Sleep -Seconds 5
     exit 0
   }
   Write-Host 'IIS에 최신 버전을 적용합니다. Windows가 물으면 허용해 주세요.'

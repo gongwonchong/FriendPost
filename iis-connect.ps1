@@ -104,8 +104,10 @@ function Get-SourceVersion {
   return $v
 }
 function Write-Version($Apps) {
-  $json = Get-SourceVersion | ConvertTo-Json -Compress
+  $version = Get-SourceVersion
+  $json = $version | ConvertTo-Json -Compress
   foreach ($a in $Apps) { $f = Join-Path $a.Dir 'version.json'; Save-Undo $f; [IO.File]::WriteAllText($f, $json) }
+  if ($version.commit) { return $version.commit.Substring(0, 7) }
 }
 
 # MSSQL 접속 정보를 둘 폴더. 암호화된 비밀번호가 들어가므로 이 앱을 실행하는 IIS 계정과 관리자만 볼 수 있게 한다.
@@ -207,7 +209,7 @@ function Update-Files($Places, $Default, [bool]$Delete) {
 
 if ($TestRoot) {
   $root = (Resolve-Path -LiteralPath $TestRoot).ProviderPath
-  Update-Files @([pscustomobject]@{ Dir = $root; Path = '/'; Site = $null }) ([pscustomobject]@{ Dir = (Join-Path $root $DefaultFolder); Path = "/$DefaultFolder/"; Site = $null }) $Remove.IsPresent | ForEach-Object { if (-not $Remove) { Write-Version $_ }; "$($_.Path)" }
+  Update-Files @([pscustomobject]@{ Dir = $root; Path = '/'; Site = $null }) ([pscustomobject]@{ Dir = (Join-Path $root $DefaultFolder); Path = "/$DefaultFolder/"; Site = $null }) $Remove.IsPresent | ForEach-Object { if (-not $Remove) { [void](Write-Version $_) }; "$($_.Path)" }
   return
 }
 
@@ -225,6 +227,7 @@ if (-not $admin) {
   return
 }
 
+$wait = 0 # 성공하면 창을 몇 초 뒤에 닫을지. 0이면 실패한 것이라 이유를 읽을 수 있게 열어 둔다
 try {
   Import-Module WebAdministration
   $sites = @(Get-Website | Where-Object { $_.State -eq 'Started' })
@@ -254,7 +257,8 @@ try {
         Remove-Item -LiteralPath $flag
       }
       if (Test-Path -LiteralPath $applied) { Remove-Item -LiteralPath $applied }
-      Write-Host '연결을 해제했습니다.'
+      Write-Host '해제 완료' -ForegroundColor Green
+      $wait = 3
     } else {
       $blogId = ''
       $dataFile = Join-Path $PSScriptRoot 'data.json'
@@ -262,9 +266,11 @@ try {
       if (-not $blogId) { $blogId = Read-Host '확인에 쓸 네이버 블로그 아이디(내 블로그)를 적어 주세요' }
       if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $true; Set-Content -LiteralPath $flag '1' }
       $apps = @(Update-Files $places $default $false)
+      $notice = $false
       foreach ($a in $apps) { Protect-DataFolder $a.Dir $a.Pool }
       if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\InetStp\Components' -ErrorAction SilentlyContinue).ASPNET45 -ne 1) {
         Write-Host 'IIS의 ASP.NET 4.8 기능이 꺼져 있어 MSSQL 저장은 아직 쓸 수 없습니다. JSON으로 쓰면 필요 없습니다.' -ForegroundColor Yellow
+        $notice = $true
         Write-Host '  Windows 기능 켜기/끄기 -> 인터넷 정보 서비스 -> World Wide Web 서비스 -> 응용 프로그램 개발 기능 -> ASP.NET 4.8'
       }
       Start-Sleep -Seconds 1
@@ -274,9 +280,10 @@ try {
         if (-not $address) { Write-Host "$($a.Dir): http 주소가 없는 사이트라 확인하지 못했습니다." -ForegroundColor Yellow; continue }
         Write-Host "http://$($address.Name)$($a.Path) - $(Confirm-App $address $a.Path $blogId)"
       }
-      Write-Version $apps
+      $now = Write-Version $apps
       [IO.File]::WriteAllLines($applied, [string[]]@($apps | ForEach-Object { $_.Dir }))
-      Write-Host '완료: 위 주소로 열면 됩니다.' -ForegroundColor Green
+      Write-Host "패치 완료$(if ($now) { ": $now 버전이 적용되었습니다." })" -ForegroundColor Green
+      $wait = if ($notice) { 15 } else { 3 }
     }
   } catch {
     Restore-Undo
@@ -285,4 +292,4 @@ try {
     throw
   }
 } catch { Write-Host "실패: $($_.Exception.Message)" -ForegroundColor Red }
-Read-Host '엔터를 누르면 닫힙니다'
+if ($wait) { Write-Host "${wait}초 뒤 자동으로 닫힙니다."; Start-Sleep -Seconds $wait } else { [void](Read-Host '엔터를 누르면 닫힙니다') }

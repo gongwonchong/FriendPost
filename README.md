@@ -33,7 +33,7 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 ### 4. IIS에 연결하기
 
 1. `iis-connect.bat`을 더블클릭하고 관리자 권한을 허용합니다.
-2. 창에 **완료**가 나오면 브라우저 주소창에 `localhost/FriendPost`를 입력합니다. `localhost` 첫 화면과 다른 페이지는 건드리지 않습니다.
+2. 창에 **패치 완료**가 나오면 창이 저절로 닫힙니다. 실패하면 이유를 읽을 수 있게 열려 있습니다. 이제 브라우저 주소창에 `localhost/FriendPost`를 입력합니다. `localhost` 첫 화면과 다른 페이지는 건드리지 않습니다.
 3. 처음 열면 설치 화면이 나와 이웃 목록을 저장할 방식을 묻습니다. 설치를 마치면 다음부터는 바로 본 화면이 열립니다. JSON으로 시작해도 나중에 설정의 **저장소 관리 → MSSQL로 옮기기**로 바꿀 수 있습니다.
 
    | 방식 | 어디서 볼 수 있나 | 로그인 | 필요한 것 |
