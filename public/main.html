@@ -131,9 +131,9 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .acc { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .acc span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .acc small { display: block; color: var(--sub); }
-#joinForm { display: grid; gap: 10px; }
-#joinForm label { display: grid; gap: 3px; font-size: 13px; }
-#joinErr { color: var(--warn); }
+#joinForm, #pwForm { display: grid; gap: 10px; }
+#joinForm label, #pwForm label { display: grid; gap: 3px; font-size: 13px; }
+#joinErr, #pwErr { color: var(--warn); }
 #cMain { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; min-height: 240px; }
 #members { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; margin-top: 8px; }
 .mem { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -252,6 +252,18 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
     <div class="row"><button type="button" id="joinNo">취소</button><button class="primary" id="joinGo">가입하기</button></div>
   </form>
 </dialog>
+<dialog id="pwDlg" aria-labelledby="pwT">
+  <form id="pwForm">
+    <h2 id="pwT">비밀번호 바꾸기</h2>
+    <p>바꾸면 이 계정으로 로그인한 다른 기기는 로그아웃됩니다.</p>
+    <input id="pwUser" autocomplete="username" hidden>
+    <label>지금 비밀번호<input id="pwNow" type="password" autocomplete="current-password" required maxlength="100"></label>
+    <label>새 비밀번호 (8자 이상)<input id="pwNext" type="password" autocomplete="new-password" required minlength="8" maxlength="100"></label>
+    <label>새 비밀번호 확인<input id="pwAgain" type="password" autocomplete="new-password" required maxlength="100"></label>
+    <p id="pwErr" role="alert"></p>
+    <div class="row"><button type="button" id="pwNo">취소</button><button class="primary" id="pwGo">바꾸기</button></div>
+  </form>
+</dialog>
 <dialog id="addDlg" class="page" aria-labelledby="addT">
   <div class="phead"><h2 id="addT">설정</h2><button id="addDone">닫기</button></div>
   <div class="pbody">
@@ -286,7 +298,7 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
           <button class="primary" id="keyGo">로그인</button>
           <button type="button" id="joinOpen">회원가입</button>
         </form>
-        <button id="acOpen" hidden>계정 관리</button><button id="keyOff" hidden>로그아웃</button>
+        <button id="acOpen" hidden>계정 관리</button><button id="pwOpen" hidden>비밀번호 바꾸기</button><button id="keyOff" hidden>로그아웃</button>
       </section></div>
       <section class="backup"><h3>업데이트</h3><p id="upInfo" role="status">GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.</p><button id="upRun">업데이트</button></section>
       <section><h3>데이터</h3><button id="stOpen">저장소 관리</button></section>
@@ -928,7 +940,7 @@ function showMe(msg) {
   $('keyT').textContent = first ? '시스템 관리자 계정 만들기' : '로그인';
   $('keyGo').textContent = first ? '시스템 관리자 만들기' : '로그인';
   $('keyPass').autocomplete = first ? 'new-password' : 'current-password';
-  $('keyOff').hidden = !me.user;
+  $('keyOff').hidden = $('pwOpen').hidden = !me.user;
   $('joinOpen').hidden = first;
   $('acOpen').hidden = !me.admin;
   $('acOpen').textContent = me.pending ? `계정 관리 (대기 ${me.pending})` : '계정 관리';
@@ -1072,6 +1084,23 @@ $('joinForm').onsubmit = async (e) => {
     showStore();
   } catch (err) { $('joinErr').textContent = dbWhy(err); }
   $('joinGo').disabled = false;
+};
+// ---------- 비밀번호 바꾸기 ----------
+$('pwOpen').onclick = () => { $('pwForm').reset(); $('pwUser').value = me.user; $('pwErr').textContent = ''; $('pwDlg').showModal(); };
+$('pwNo').onclick = () => $('pwDlg').close();
+$('pwDlg').onclose = () => $('pwForm').reset(); // 적은 비밀번호를 화면에 남기지 않는다
+$('pwForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if ($('pwNext').value !== $('pwAgain').value) { $('pwErr').textContent = '새 비밀번호 확인이 서로 달라요.'; return; }
+  $('pwGo').disabled = true;
+  $('pwErr').textContent = '';
+  try {
+    await api.password({ password: $('pwNow').value, next: $('pwNext').value });
+    $('pwDlg').close();
+    await loadMe();
+    $('keyInfo').textContent = '비밀번호를 바꿨어요. 다른 기기에서는 새 비밀번호로 다시 로그인해 주세요.';
+  } catch (err) { $('pwErr').textContent = dbWhy(err); }
+  $('pwGo').disabled = false;
 };
 $('keyOff').onclick = async () => {
   try {

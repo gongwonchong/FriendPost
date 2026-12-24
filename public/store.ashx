@@ -6,6 +6,7 @@
 // POST ?first        계정이 하나도 없을 때 이 PC에서 처음 만드는 계정. 시스템 관리자가 된다
 // POST ?join         회원가입. 시스템 관리자가 권한을 줄 때까지 다른 기기에서 목록을 볼 수 없다
 // POST ?login, ?logout
+// POST ?password     자기 비밀번호 바꾸기 {"password":지금 비밀번호,"next":새 비밀번호}. 로그인한 본인만
 // POST ?reset        목록과 완료 표시를 비운다(시스템 관리자만)
 // GET, POST ?accounts  계정 목록 / {"action":"role","user","role":"wait"|"user"|"admin"} / {"action":"remove","user"}
 // GET ?config        접속 정보(비밀번호 제외)
@@ -55,6 +56,7 @@ public class FriendPostStore : IHttpHandler
                 Send(res, 200, Json.Serialize(new Dictionary<string, object> { { "pc", pc }, { "user", me == null ? "" : me.User }, { "admin", me != null && me.Admin }, { "waiting", me != null && me.Waiting }, { "pending", me != null && me.Admin ? all.FindAll(x => x.Waiting).Count : 0 }, { "account", all.Count > 0 }, { "ready", File.Exists(file) } }));
                 return;
             }
+            if (post && ask == "password") { if (me == null) Fail(res, 403, "signin"); else ChangePassword(req, res, accounts, me, Body(req)); return; }
             bool setup = ask == "config" || ask == "connect", manage = ask == "accounts", reset = ask == "reset";
             if (setup && !pc) { Fail(res, 403, "remote"); return; }
             if (me == null && (setup || manage || reset || !pc)) { Fail(res, 403, all.Count == 0 ? "noaccount" : "signin"); return; }
@@ -330,6 +332,34 @@ IF @now IS NOT NULL SELECT @now;";
         }
     }
 
+    // 로그인해 둔 기기를 잠깐 쓴 사람이 바꾸지 못하게 지금 비밀번호를 확인한다. 바꾸면 이 기기 말고는 모두 로그아웃된다.
+    static void ChangePassword(HttpRequest req, HttpResponse res, string file, Account me, string body)
+    {
+        Dictionary<string, object> d = Parse(body);
+        string password = Text(d, "password"), next = Text(d, "next");
+        if (!GoodPassword(next)) { Fail(res, 400, "short"); return; }
+        Account a;
+        lock (Gate)
+        {
+            List<Account> all = LoadAccounts(file);
+            a = Find(all, me.User);
+            if (a == null || a.Hash != me.Hash) { Fail(res, 403, "signin"); return; } // 그 사이 지워졌거나 다른 기기에서 바꿨다
+            if (TooMany()) { Fail(res, 403, "locked"); return; }
+            if (password.Length > 100 || !Same(HashOf(password, a.Salt), a.Hash)) { Missed(); Fail(res, 403, "wrongnow"); return; }
+            SetPassword(a, next);
+            SaveAccounts(file, all);
+        }
+        SignIn(req, res, a);
+    }
+
+    // 로그인과 비밀번호 확인이 틀린 횟수를 함께 센다. Gate 안에서만 부른다.
+    static bool TooMany()
+    {
+        if (DateTime.UtcNow - failsSince > TimeSpan.FromMinutes(10)) fails = 0;
+        return fails >= MaxFails;
+    }
+    static void Missed() { if (fails++ == 0) failsSince = DateTime.UtcNow; }
+
     // 10분 안에 10번 틀리면 새 로그인을 잠시 막는다. 이미 로그인한 기기는 그대로 쓴다.
     static void Login(HttpRequest req, HttpResponse res, string file, string body)
     {
@@ -340,13 +370,12 @@ IF @now IS NOT NULL SELECT @now;";
         {
             List<Account> all = LoadAccounts(file);
             if (all.Count == 0) { Fail(res, 403, "noaccount"); return; }
-            if (DateTime.UtcNow - failsSince > TimeSpan.FromMinutes(10)) fails = 0;
-            if (fails >= MaxFails) { Fail(res, 403, "locked"); return; }
+            if (TooMany()) { Fail(res, 403, "locked"); return; }
             a = Find(all, user);
             Account check = a ?? all[0]; // 없는 아이디도 같은 시간이 걸리게 한다
             if (password.Length > 100 || !Same(HashOf(password, check.Salt), check.Hash) || a == null)
             {
-                if (fails++ == 0) failsSince = DateTime.UtcNow;
+                Missed();
                 Fail(res, 403, "wrong");
                 return;
             }
@@ -381,7 +410,7 @@ IF @now IS NOT NULL SELECT @now;";
     }
 
     static string Load(string file) { return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(file), Purpose, DataProtectionScope.LocalMachine)); }
-    static string Text(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) && v is string ? (key == "password" ? (string)v : ((string)v).Trim()) : ""; }
+    static string Text(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) && v is string ? (key == "password" || key == "next" ? (string)v : ((string)v).Trim()) : ""; }
     static string Body(HttpRequest req) { using (StreamReader r = new StreamReader(req.InputStream, new UTF8Encoding(false))) return r.ReadToEnd(); }
 
     static string Why(SqlException e)
