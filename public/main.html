@@ -131,8 +131,9 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .acc { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .acc span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .acc small { display: block; color: var(--sub); }
-#acForm { display: grid; gap: 8px; max-width: 320px; }
-#acForm label { display: grid; gap: 3px; font-size: 13px; }
+#joinForm { display: grid; gap: 10px; }
+#joinForm label { display: grid; gap: 3px; font-size: 13px; }
+#joinErr { color: var(--warn); }
 #cMain { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; min-height: 240px; }
 #members { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; margin-top: 8px; }
 .mem { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -166,6 +167,9 @@ dialog.page[open] { display: flex; flex-direction: column; }
 #sMain #moveBox { width: 100%; }
 #sMain #keyBox { margin: 0; padding: 0; border: 0; }
 #sMain #keyBox h3 { font-size: 15px; }
+#dbNow dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 4px 0 12px; font-size: 14px; }
+#dbNow dt { color: var(--sub); }
+#dbNow dd { margin: 0; }
 #stNote:not(:empty) { margin-bottom: 12px; color: var(--mark); }
 .themes { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
 .themes label { flex: 1; text-align: center; padding: 6px 4px; cursor: pointer; }
@@ -236,6 +240,17 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
   <p id="rsErr" role="alert"></p>
   <div class="row"><button id="rsNo" autofocus>취소</button><button class="danger" id="rsYes">모두 지우기</button></div>
 </dialog>
+<dialog id="joinDlg" aria-labelledby="joinT">
+  <form id="joinForm">
+    <h2 id="joinT">회원가입</h2>
+    <p>가입한 뒤 시스템 관리자가 권한을 주면 다른 기기에서도 이웃 목록을 볼 수 있습니다.</p>
+    <label>아이디<input id="joinUser" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="50"></label>
+    <label>비밀번호 (8자 이상)<input id="joinPass" type="password" autocomplete="new-password" required minlength="8" maxlength="100"></label>
+    <label>비밀번호 확인<input id="joinAgain" type="password" autocomplete="new-password" required maxlength="100"></label>
+    <p id="joinErr" role="alert"></p>
+    <div class="row"><button type="button" id="joinNo">취소</button><button class="primary" id="joinGo">가입하기</button></div>
+  </form>
+</dialog>
 <dialog id="addDlg" class="page" aria-labelledby="addT">
   <div class="phead"><h2 id="addT">설정</h2><button id="addDone">닫기</button></div>
   <div class="pbody">
@@ -259,6 +274,7 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
           <label>아이디<input id="keyUser" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50"></label>
           <label>비밀번호<input id="keyPass" type="password" autocomplete="current-password" maxlength="100"></label>
           <button class="primary" id="keyGo">로그인</button>
+          <button type="button" id="joinOpen">회원가입</button>
         </form>
         <button id="acOpen" hidden>계정 관리</button><button id="keyOff" hidden>로그아웃</button>
       </section></div>
@@ -284,12 +300,17 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
         <button id="mvOff" hidden>옮기기 취소</button>
         <p id="storeInfo" role="status"></p>
         <button id="useDb" hidden>MSSQL 목록 쓰기</button>
+        <div id="dbNow" hidden>
+          <dl><dt>주소</dt><dd id="nowServer"></dd><dt>아이디</dt><dd id="nowUser"></dd><dt>데이터베이스</dt><dd id="nowName"></dd></dl>
+          <button id="dbEdit">접속 정보 바꾸기</button>
+        </div>
         <form id="dbForm" hidden>
           <label>주소<input id="dbServer" placeholder=".\SQLEXPRESS" autocomplete="off" spellcheck="false" required maxlength="200"></label>
           <label>아이디<input id="dbUser" autocomplete="off" spellcheck="false" required></label>
           <label>비밀번호<input id="dbPass" type="password" autocomplete="off" required></label>
           <label>데이터베이스<input id="dbName" value="FriendPost" autocomplete="off" spellcheck="false" required maxlength="100"></label>
           <button class="primary" id="dbGo">연결하고 저장</button>
+          <button type="button" id="dbCancel">취소</button>
           <p>IIS의 <b>ASP.NET 4.8 기능이 필수</b>입니다. Windows 기능 켜기/끄기 → 인터넷 정보 서비스 → World Wide Web 서비스 → 응용 프로그램 개발 기능에서 켭니다.</p>
         </form>
       </section>
@@ -298,14 +319,8 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
     </div>
     <div class="gmain" id="aMain" hidden>
       <h3>계정 관리</h3>
-      <p class="hint">일반 계정은 다른 기기에서 로그인해 이웃 목록을 보고 바꿀 수 있습니다. 업데이트, 저장 방식, 계정은 시스템 관리자만 바꿉니다. 이웃 목록은 모든 계정이 함께 씁니다.</p>
+      <p class="hint">로그아웃된 화면에서 회원가입한 계정이 여기에 나옵니다. 권한을 줘야 다른 기기에서 이웃 목록을 볼 수 있습니다. 이웃 목록은 모든 계정이 함께 씁니다.</p>
       <div id="acList"></div>
-      <form id="acForm">
-        <h3 id="acT">계정 추가</h3>
-        <label>아이디<input id="acUser" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="50"></label>
-        <label>비밀번호 (8자 이상)<input id="acPass" type="password" autocomplete="new-password" maxlength="100"></label>
-        <div><button class="primary" id="acGo">추가</button> <button type="button" id="acCancel" hidden>취소</button></div>
-      </form>
       <p id="acInfo" role="status"></p>
     </div>
     <div class="gmain" id="gMain">
@@ -670,7 +685,7 @@ function openAdd() {
   $('addText').value = '';
   document.querySelector(`#themes input[value=${themePref()}]`).checked = true;
   showStore();
-  loadMe().then(async () => { if (api.mode() === 'mssql' && me.admin && me.pc) await loadConfig(); showStore(); }).catch(() => {});
+  loadMe().then(async () => { if (api.mode() === 'mssql' && me.admin && me.pc) await loadConfig(); showStore(); }).catch((e) => { editing = true; showStore(dbWhy(e)); }); // 접속 정보를 읽지 못하면 다시 입력할 수 있게 한다
   say('');
   renderGroups();
   if (!$('addDlg').open) $('addDlg').showModal();
@@ -842,7 +857,7 @@ $('bFile').onchange = async (e) => {
 };
 $('addDone').onclick = () => $('addDlg').close();
 $('addDlg').onclose = () => {
-  moving = false;
+  moving = editing = false;
   closeAdmin();
   closeBuddy();
   const was = mine();
@@ -859,13 +874,15 @@ let me = { pc: true, user: '', admin: false, account: true }; // 이 PC인지, �
 // 업데이트, 저장 방식, 계정은 시스템 관리자만 바꿀 수 있다
 function showMe(msg) {
   const first = !me.account && me.pc && !msg;
-  $('keyInfo').textContent = msg || (me.user ? `${me.user} (${me.admin ? '시스템 관리자' : '일반 계정'})` : first ? '아직 계정이 없습니다. 처음 만드는 계정이 시스템 관리자가 됩니다. 비밀번호는 8자 이상으로 정해 주세요.' : !me.account ? dbWhy({ why: 'noaccount' }) : '업데이트와 저장 방식은 시스템 관리자만 바꿀 수 있습니다.');
+  $('keyInfo').textContent = msg || (me.waiting ? `${me.user} (권한 대기). ${dbWhy({ why: 'waiting' })}` : me.user ? `${me.user} (${me.admin ? '시스템 관리자' : '일반 계정'})${me.ready && api.where() !== 'db' ? '. 저장소 관리에서 MSSQL 목록 쓰기를 누르면 같은 목록을 볼 수 있습니다.' : ''}` : first ? '아직 계정이 없습니다. 처음 만드는 계정이 시스템 관리자가 됩니다. 비밀번호는 8자 이상으로 정해 주세요.' : !me.account ? dbWhy({ why: 'noaccount' }) : '업데이트와 저장 방식은 시스템 관리자만 바꿀 수 있습니다.');
   $('keyForm').hidden = !!me.user || (!me.account && !first);
   $('keyT').textContent = first ? '시스템 관리자 계정 만들기' : '로그인';
   $('keyGo').textContent = first ? '시스템 관리자 만들기' : '로그인';
   $('keyPass').autocomplete = first ? 'new-password' : 'current-password';
   $('keyOff').hidden = !me.user;
+  $('joinOpen').hidden = first;
   $('acOpen').hidden = !me.admin;
+  $('acOpen').textContent = me.pending ? `계정 관리 (대기 ${me.pending})` : '계정 관리';
   $('upRun').disabled = !me.admin || !me.pc;
   $('rsOpen').disabled = !me.admin;
   $('rsWhy').textContent = me.admin ? '이웃 목록과 완료 표시를 모두 지웁니다.' : '이웃 목록과 완료 표시를 모두 지웁니다. 시스템 관리자만 할 수 있습니다.';
@@ -882,17 +899,22 @@ async function loadMe() {
   me = info && (!json || moving) ? info : { pc: info?.pc ?? true, user: '', admin: json, account: json };
   showMe(json ? '' : why);
 }
-let dbReady = true; // 이 PC에서 MSSQL 접속 정보를 정해 두었는지(시스템 관리자일 때만 안다)
+let config = null; // 이 PC에 저장된 MSSQL 접속 정보. 시스템 관리자일 때만 받고, 받기 전에는 null
+let editing = false; // 접속 정보 바꾸기를 눌러 입력 칸을 연 상태
 // JSON이면 MSSQL로 옮기기를, MSSQL이면 이 PC의 시스템 관리자에게 접속 정보만 보여준다
 function showStore(msg) {
   const sql = api.mode() === 'mssql' || moving, on = api.where() === 'db', owner = me.admin && me.pc;
   $('jsonBox').hidden = sql;
   $('mvOff').hidden = !moving;
   $('toSql').disabled = !me.pc;
-  $('dbForm').hidden = !sql || !owner;
-  $('useDb').hidden = !sql || on || !me.user || (owner && !dbReady);
+  const ready = !!config?.ready, form = editing || !!dbDown || (config && !ready); // 연결돼 있으면 정보만 보여주고, 바꿀 때만 입력 칸을 연다
+  $('dbForm').hidden = !sql || !owner || !form;
+  $('dbCancel').hidden = !editing || !ready;
+  $('dbNow').hidden = !sql || !owner || form || !ready;
+  if (ready) { $('nowServer').textContent = config.server; $('nowUser').textContent = config.user; $('nowName').textContent = config.database; }
+  $('useDb').hidden = !sql || on || !me.user || me.waiting || (owner && !ready);
   $('storeInfo').textContent = msg || (on && dbDown) || (!sql || moving ? '' : on ? 'MSSQL에 저장합니다. 연결한 브라우저와 기기가 모두 같은 목록을 씁니다.'
-    : owner && !dbReady ? 'SQL Server 정보를 입력해 주세요. 연결되기 전까지는 이 브라우저에만 저장합니다.'
+    : owner && !ready ? 'SQL Server 정보를 입력해 주세요. 연결되기 전까지는 이 브라우저에만 저장합니다.'
     : me.user ? '지금은 이 브라우저에만 저장합니다.' : '지금은 이 브라우저에만 저장합니다. 로그인하면 MSSQL의 목록을 볼 수 있습니다.');
 }
 async function useDb() {
@@ -905,10 +927,14 @@ async function useDb() {
 }
 // 저장된 접속 정보를 비밀번호만 빼고 채운다
 async function loadConfig() {
-  const c = await api.dbConfig();
-  if (c.ready) { $('dbServer').value = c.server; $('dbUser').value = c.user; $('dbName').value = c.database; }
-  dbReady = c.ready;
+  config = await api.dbConfig();
+  if (!editing) fillConfig();
 }
+function fillConfig() {
+  if (config.ready) { $('dbServer').value = config.server; $('dbUser').value = config.user; $('dbName').value = config.database; }
+}
+$('dbEdit').onclick = () => { editing = true; fillConfig(); showStore(); $('dbPass').focus(); };
+$('dbCancel').onclick = () => { editing = false; $('dbPass').value = ''; showStore(); };
 $('useDb').onclick = () => useDb().catch((e) => showStore(dbWhy(e)));
 // 옮기기는 저장소 안에서 시스템 관리자 계정 만들기부터 시작한다. 계정을 만들기 전에 닫거나 취소하면 JSON 그대로다.
 $('toSql').onclick = async () => {
@@ -960,34 +986,43 @@ $('keyForm').onsubmit = async (e) => {
   $('keyGo').disabled = false;
 };
 // ---------- 계정 관리 ----------
-let acEdit = ''; // 비밀번호를 바꾸는 중인 계정. 비어 있으면 계정 추가
-function acMode(user) {
-  acEdit = user;
-  $('acT').textContent = user ? `${user} 비밀번호 바꾸기` : '계정 추가';
-  $('acUser').value = user;
-  $('acUser').disabled = !!user;
-  $('acPass').value = '';
-  $('acGo').textContent = user ? '바꾸기' : '추가';
-  $('acCancel').hidden = !user;
-}
+const ROLES = { wait: '권한 대기', user: '일반 계정', admin: '시스템 관리자' };
+// 자기 계정은 바꾸거나 지울 수 없다
 function showAccounts(list) {
-  $('acList').replaceChildren(...list.map((a) => h('div', { className: 'acc' },
-    h('span', {}, a.user, h('small', {}, a.admin ? '시스템 관리자' : '일반 계정')),
-    h('button', { onclick: () => { acMode(a.user); $('acInfo').textContent = ''; $('acPass').focus(); } }, '비밀번호 바꾸기'),
-    h('button', { hidden: a.admin, onclick: () => { if (confirm(`${a.user} 계정을 지울까요? 이 계정으로 로그인한 기기는 바로 로그아웃됩니다.`)) acSend({ action: 'remove', user: a.user }, `${a.user} 계정을 지웠어요.`); } }, '삭제'))));
+  $('acList').replaceChildren(...list.map((a) => {
+    if (a.user === me.user) return h('div', { className: 'acc' }, h('span', {}, a.user, h('small', {}, ROLES[a.role] + ' (지금 로그인한 계정)')));
+    const role = h('select', { 'aria-label': `${a.user} 권한`, onchange: () => {
+      if (role.value === 'admin' && !confirm(`${a.user} 계정을 시스템 관리자로 바꿀까요? 업데이트, 계정 관리, 초기화까지 할 수 있게 됩니다.`)) { role.value = a.role; return; }
+      acSend({ action: 'role', user: a.user, role: role.value }, `${a.user} 권한을 바꿨어요: ${ROLES[role.value]}`);
+    } }, ...Object.entries(ROLES).map(([value, name]) => h('option', { value }, name)));
+    role.value = a.role;
+    return h('div', { className: 'acc' }, h('span', {}, a.user), role,
+      h('button', { onclick: () => { if (confirm(`${a.user} 계정을 지울까요? 이 계정으로 로그인한 기기는 바로 로그아웃됩니다.`)) acSend({ action: 'remove', user: a.user }, `${a.user} 계정을 지웠어요.`); } }, '삭제'));
+  }));
 }
 async function acSend(info, done) {
-  $('acGo').disabled = true;
-  try { showAccounts(await api.accounts(info)); acMode(''); $('acInfo').textContent = done || ''; }
-  catch (e) { $('acInfo').textContent = dbWhy(e); }
-  $('acGo').disabled = false;
+  try { showAccounts(await api.accounts(info)); $('acInfo').textContent = done || ''; await loadMe(); }
+  catch (e) {
+    if (info) await acSend(); // 바뀌지 않은 원래 권한을 다시 보여준다
+    $('acInfo').textContent = dbWhy(e);
+  }
 }
 $('acOpen').onclick = () => { pane = 'accounts'; renderGroups(); acSend(); };
-$('acCancel').onclick = () => acMode('');
-$('acForm').onsubmit = (e) => {
+// ---------- 회원가입 ----------
+$('joinOpen').onclick = () => { $('joinForm').reset(); $('joinErr').textContent = ''; $('joinDlg').showModal(); };
+$('joinNo').onclick = () => $('joinDlg').close();
+$('joinForm').onsubmit = async (e) => {
   e.preventDefault();
-  const user = acEdit || $('acUser').value.trim();
-  acSend({ action: acEdit ? 'password' : 'add', user, password: $('acPass').value }, acEdit ? `${user} 비밀번호를 바꿨어요. 이 계정으로 로그인한 다른 기기는 로그아웃됩니다.` : `${user} 계정을 추가했어요.`);
+  if ($('joinPass').value !== $('joinAgain').value) { $('joinErr').textContent = '비밀번호 확인이 서로 달라요.'; return; }
+  $('joinGo').disabled = true;
+  try {
+    await api.join({ user: $('joinUser').value, password: $('joinPass').value });
+    $('joinForm').reset();
+    $('joinDlg').close();
+    await loadMe();
+    showStore();
+  } catch (err) { $('joinErr').textContent = dbWhy(err); }
+  $('joinGo').disabled = false;
 };
 $('keyOff').onclick = async () => {
   try {
@@ -1007,6 +1042,8 @@ $('dbForm').onsubmit = async (e) => {
   try {
     await api.dbConnect(info);
     $('dbPass').value = '';
+    config = { ready: true, server: info.server, user: info.user, database: info.database };
+    editing = false;
     if (api.where() === 'db') { await start(); openAdd(); } else await useDb();
   } catch (err) { showStore(dbWhy(err)); }
   $('dbGo').disabled = false;

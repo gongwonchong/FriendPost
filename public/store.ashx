@@ -1,15 +1,16 @@
 ﻿<%@ WebHandler Language="C#" Class="FriendPostStore" %>
 <%@ Assembly Name="System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" %>
 // 로그인과 계정 관리, MSSQL 저장(선택 기능)을 맡는다.
-// 접속 정보: 이 PC에서 시스템 관리자로 로그인했을 때만   목록: 이 PC이거나 로그인한 기기   계정 관리: 시스템 관리자만
-// GET ?me            {"pc":이 PC인지,"user":로그인한 아이디,"admin":시스템 관리자인지,"account":계정이 하나라도 있는지,"ready":MSSQL에 연결해 두었는지}
+// 접속 정보: 이 PC에서 시스템 관리자로 로그인했을 때만   목록: 이 PC이거나 권한을 받은 계정으로 로그인한 기기   계정 관리: 시스템 관리자만
+// GET ?me            {"pc":이 PC인지,"user":로그인한 아이디,"admin":시스템 관리자인지,"waiting":권한을 기다리는지,"pending":기다리는 계정 수(시스템 관리자에게만),"account":계정이 하나라도 있는지,"ready":MSSQL에 연결해 두었는지}
 // POST ?first        계정이 하나도 없을 때 이 PC에서 처음 만드는 계정. 시스템 관리자가 된다
+// POST ?join         회원가입. 시스템 관리자가 권한을 줄 때까지 다른 기기에서 목록을 볼 수 없다
 // POST ?login, ?logout
 // POST ?reset        목록과 완료 표시를 비운다(시스템 관리자만)
-// GET, POST ?accounts  계정 목록 / {"action":"add"|"password"|"remove","user","password"}
+// GET, POST ?accounts  계정 목록 / {"action":"role","user","role":"wait"|"user"|"admin"} / {"action":"remove","user"}
 // GET ?config        접속 정보(비밀번호 제외)
 // POST ?connect      설정 창에서 입력한 주소·아이디·비밀번호로 접속해 보고, 되면 App_Data에 암호화해 둔다
-// GET                {"rev":번호,"data":목록 또는 null}
+// GET                {"rev":번호,"data":목록}. 아직 저장한 적이 없으면 번호가 0이다
 // POST ?rev=읽은번호  그 사이 다른 곳에서 바꾸지 않았을 때만 저장한다(아니면 409)
 using System;
 using System.Collections.Generic;
@@ -46,18 +47,20 @@ public class FriendPostStore : IHttpHandler
             if (post && ask == "logout") { SetCookie(req, res, "", DateTime.UtcNow.AddDays(-1)); Send(res, 200, "{\"ok\":true}"); return; }
             if (post && ask == "login") { Login(req, res, accounts, Body(req)); return; }
             if (post && ask == "first") { if (pc) First(req, res, accounts, Body(req)); else Fail(res, 403, "remote"); return; }
+            if (post && ask == "join") { Join(req, res, accounts, Body(req)); return; }
             List<Account> all = LoadAccounts(accounts);
             Account me = Current(req, all);
             if (!post && ask == "me")
             {
-                Send(res, 200, Json.Serialize(new Dictionary<string, object> { { "pc", pc }, { "user", me == null ? "" : me.User }, { "admin", me != null && me.Admin }, { "account", all.Count > 0 }, { "ready", File.Exists(file) } }));
+                Send(res, 200, Json.Serialize(new Dictionary<string, object> { { "pc", pc }, { "user", me == null ? "" : me.User }, { "admin", me != null && me.Admin }, { "waiting", me != null && me.Waiting }, { "pending", me != null && me.Admin ? all.FindAll(x => x.Waiting).Count : 0 }, { "account", all.Count > 0 }, { "ready", File.Exists(file) } }));
                 return;
             }
             bool setup = ask == "config" || ask == "connect", manage = ask == "accounts", reset = ask == "reset";
             if (setup && !pc) { Fail(res, 403, "remote"); return; }
             if (me == null && (setup || manage || reset || !pc)) { Fail(res, 403, all.Count == 0 ? "noaccount" : "signin"); return; }
             if ((setup || manage || reset) && !me.Admin) { Fail(res, 403, "admin"); return; }
-            if (manage) { if (post) Manage(req, res, accounts, me, Body(req)); else Send(res, 200, List(all)); return; }
+            if (!pc && me.Waiting) { Fail(res, 403, "waiting"); return; }
+            if (manage) { if (post) Manage(res, accounts, me, Body(req)); else Send(res, 200, List(all)); return; }
             if (req.HttpMethod == "GET" && ask == "config") Config(res, file);
             else if (req.HttpMethod == "POST" && ask == "connect") Connect(res, file, Body(req));
             else if (post && reset) Reset(res, file);
@@ -120,69 +123,131 @@ public class FriendPostStore : IHttpHandler
         Send(res, 200, "{\"ok\":true}");
     }
 
-    // 표가 없으면 만든다. 이미 있으면 내용은 건드리지 않는다.
+    // ---------- MSSQL ----------
+    // FriendPostInfo: 저장 번호와 내 블로그 아이디(한 줄)   FriendPostGroups: 그룹   FriendPostNeighbors: 이웃   FriendPostMarks: 완료·넘김 표시
+    // 화면과는 JSON으로 주고받고, 저장할 때 테이블별로 나눈다. 순서는 SortNo, 시각은 UTC다.
+    // 자바스크립트처럼 대소문자를 구분하도록 키는 BIN2로 비교한다.
+    const string Tables = @"SET XACT_ABORT ON; SET NOCOUNT ON;
+BEGIN TRAN;
+EXEC sp_getapplock @Resource = N'FriendPost', @LockMode = N'Exclusive';
+IF OBJECT_ID(N'dbo.FriendPostInfo') IS NULL
+  CREATE TABLE dbo.FriendPostInfo (Id int NOT NULL PRIMARY KEY CHECK (Id = 1), Rev int NOT NULL, MyId varchar(40) NOT NULL, SavedAt datetime2(0) NULL);
+IF OBJECT_ID(N'dbo.FriendPostGroups') IS NULL
+  CREATE TABLE dbo.FriendPostGroups (Name nvarchar(30) COLLATE Latin1_General_100_BIN2 NOT NULL PRIMARY KEY, SortNo int NOT NULL);
+IF OBJECT_ID(N'dbo.FriendPostNeighbors') IS NULL
+  CREATE TABLE dbo.FriendPostNeighbors (BlogId varchar(40) COLLATE Latin1_General_100_BIN2 NOT NULL PRIMARY KEY, Name nvarchar(200) NOT NULL, GroupName nvarchar(30) COLLATE Latin1_General_100_BIN2 NOT NULL, SortNo int NOT NULL);
+IF OBJECT_ID(N'dbo.FriendPostMarks') IS NULL
+  CREATE TABLE dbo.FriendPostMarks (BlogId varchar(40) COLLATE Latin1_General_100_BIN2 NOT NULL, LogNo varchar(20) NOT NULL, Status varchar(4) NOT NULL CHECK (Status IN ('done', 'skip')), MarkedAt datetime2(3) NOT NULL, PRIMARY KEY (BlogId, LogNo));
+IF NOT EXISTS (SELECT 1 FROM dbo.FriendPostInfo) INSERT dbo.FriendPostInfo (Id, Rev, MyId) VALUES (1, 0, '');
+COMMIT;";
+
+    // 읽는 도중에 다른 기기가 저장해 앞뒤가 섞이지 않도록, 번호 줄을 잡고 읽는다
+    const string ReadAll = @"SET XACT_ABORT ON; SET NOCOUNT ON;
+BEGIN TRAN;
+SELECT Rev, MyId FROM dbo.FriendPostInfo WITH (HOLDLOCK) WHERE Id = 1;
+SELECT Name FROM dbo.FriendPostGroups ORDER BY SortNo;
+SELECT BlogId, Name, GroupName FROM dbo.FriendPostNeighbors ORDER BY SortNo;
+SELECT BlogId + '/' + LogNo, Status, DATEDIFF_BIG(millisecond, '19700101', MarkedAt) FROM dbo.FriendPostMarks;
+COMMIT;";
+
+    // @rev가 NULL이면(초기화) 번호를 확인하지 않는다. 번호가 다르면 아무것도 바꾸지 않고 빈 결과를 돌려준다.
+    const string SaveAll = @"SET XACT_ABORT ON; SET NOCOUNT ON;
+DECLARE @now int;
+BEGIN TRAN;
+UPDATE dbo.FriendPostInfo SET @now = Rev = Rev + 1, MyId = ISNULL(JSON_VALUE(@data, '$.myId'), ''), SavedAt = SYSUTCDATETIME() WHERE Id = 1 AND (@rev IS NULL OR Rev = @rev);
+IF @now IS NOT NULL
+BEGIN
+  DELETE dbo.FriendPostGroups;
+  INSERT dbo.FriendPostGroups (Name, SortNo)
+    SELECT value, CAST([key] AS int) FROM OPENJSON(@data, '$.groups');
+  DELETE dbo.FriendPostNeighbors;
+  INSERT dbo.FriendPostNeighbors (BlogId, Name, GroupName, SortNo)
+    SELECT JSON_VALUE(value, '$.id'), LEFT(ISNULL(JSON_VALUE(value, '$.name'), N''), 200), ISNULL(JSON_VALUE(value, '$.group'), N''), CAST([key] AS int) FROM OPENJSON(@data, '$.neighbors');
+  DELETE dbo.FriendPostMarks;
+  INSERT dbo.FriendPostMarks (BlogId, LogNo, Status, MarkedAt)
+    SELECT LEFT(m.[key], s.pos - 1), SUBSTRING(m.[key], s.pos + 1, 20), JSON_VALUE(m.value, '$.status'), DATEADD(millisecond, CAST(t.ms % 1000 AS int), DATEADD(second, CAST(t.ms / 1000 AS int), CAST('19700101' AS datetime2(3))))
+    FROM OPENJSON(@data, '$.marks') m
+    CROSS APPLY (SELECT CHARINDEX('/', m.[key]) AS pos) s
+    CROSS APPLY (SELECT TRY_CAST(JSON_VALUE(m.value, '$.at') AS bigint) AS v) a
+    CROSS APPLY (SELECT CASE WHEN a.v BETWEEN 0 AND 2147483647000 THEN a.v ELSE 0 END AS ms) t;
+END
+COMMIT;
+IF @now IS NOT NULL SELECT @now;";
+    const string Blank = "{\"myId\":\"\",\"groups\":[],\"neighbors\":[],\"marks\":{}}";
+    static string prepared; // 테이블을 확인해 둔 접속 정보
+
+    // 없는 테이블만 만든다. 이미 있으면 내용은 건드리지 않는다.
     static void Prepare(string connection)
     {
         using (SqlConnection db = new SqlConnection(connection))
-        using (SqlCommand cmd = db.CreateCommand())
-        {
-            cmd.CommandText = "IF OBJECT_ID(N'dbo.FriendPostState') IS NULL CREATE TABLE dbo.FriendPostState (Id int NOT NULL PRIMARY KEY CHECK (Id = 1), Rev int NOT NULL, Data nvarchar(max) NULL CHECK (ISJSON(Data) = 1), SavedAt datetime2(0) NULL);"
-                + " IF NOT EXISTS (SELECT 1 FROM dbo.FriendPostState) INSERT dbo.FriendPostState (Id, Rev) VALUES (1, 0)";
-            db.Open();
-            cmd.ExecuteNonQuery();
-        }
+        using (SqlCommand cmd = new SqlCommand(Tables, db)) { db.Open(); cmd.ExecuteNonQuery(); }
+        prepared = connection;
+    }
+    // 업데이트로 테이블이 바뀌어도 다시 연결하지 않고 쓰도록, 앱이 켜진 뒤 처음 쓸 때 한 번 확인한다
+    static SqlConnection Open(string file)
+    {
+        string connection = Load(file);
+        if (prepared != connection) Prepare(connection);
+        SqlConnection db = new SqlConnection(connection);
+        db.Open();
+        return db;
     }
 
     static void Read(HttpResponse res, string file)
     {
-        using (SqlConnection db = new SqlConnection(Load(file)))
-        using (SqlCommand cmd = db.CreateCommand())
+        int rev;
+        string myId;
+        List<string> groups = new List<string>();
+        List<object> neighbors = new List<object>();
+        Dictionary<string, object> marks = new Dictionary<string, object>();
+        using (SqlConnection db = Open(file))
+        using (SqlCommand cmd = new SqlCommand(ReadAll, db))
+        using (SqlDataReader row = cmd.ExecuteReader())
         {
-            cmd.CommandText = "SELECT Rev, Data FROM dbo.FriendPostState WHERE Id = 1";
-            db.Open();
-            using (SqlDataReader row = cmd.ExecuteReader())
-            {
-                if (!row.Read()) { Fail(res, 404, "setup"); return; }
-                Send(res, 200, "{\"rev\":" + row.GetInt32(0) + ",\"data\":" + (row.IsDBNull(1) ? "null" : row.GetString(1)) + "}");
-            }
+            if (!row.Read()) { Fail(res, 404, "setup"); return; }
+            rev = row.GetInt32(0);
+            myId = row.GetString(1);
+            row.NextResult();
+            while (row.Read()) groups.Add(row.GetString(0));
+            row.NextResult();
+            while (row.Read()) neighbors.Add(new Dictionary<string, object> { { "id", row.GetString(0) }, { "name", row.GetString(1) }, { "group", row.GetString(2) } });
+            row.NextResult();
+            while (row.Read()) marks[row.GetString(0)] = new Dictionary<string, object> { { "status", row.GetString(1) }, { "at", row.GetInt64(2) } };
         }
+        JavaScriptSerializer big = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+        Send(res, 200, big.Serialize(new Dictionary<string, object> { { "rev", rev }, { "data", new Dictionary<string, object> { { "myId", myId }, { "groups", groups }, { "neighbors", neighbors }, { "marks", marks } } } }));
     }
 
     static void Write(HttpResponse res, string file, string revText, string data)
     {
         int rev;
         if (!int.TryParse(revText, out rev) || !data.StartsWith("{")) { Fail(res, 400, "bad"); return; }
-        using (SqlConnection db = new SqlConnection(Load(file)))
-        using (SqlCommand cmd = db.CreateCommand())
-        {
-            cmd.CommandText = "UPDATE dbo.FriendPostState SET Rev = Rev + 1, Data = @data, SavedAt = SYSUTCDATETIME() OUTPUT inserted.Rev WHERE Id = 1 AND Rev = @rev";
-            cmd.Parameters.Add("@data", SqlDbType.NVarChar, -1).Value = data;
-            cmd.Parameters.Add("@rev", SqlDbType.Int).Value = rev;
-            db.Open();
-            object saved = cmd.ExecuteScalar();
-            if (saved == null) Fail(res, 409, "changed");
-            else Send(res, 200, "{\"rev\":" + saved + "}");
-        }
+        object saved = Save(file, rev, data);
+        if (saved == null) Fail(res, 409, "changed"); else Send(res, 200, "{\"rev\":" + saved + "}");
     }
 
     // 이웃 목록과 완료 표시를 비운다. 번호를 올려, 열려 있던 다른 화면이 옛 목록으로 덮어쓰지 못하게 한다.
     static void Reset(HttpResponse res, string file)
     {
-        using (SqlConnection db = new SqlConnection(Load(file)))
-        using (SqlCommand cmd = db.CreateCommand())
+        object saved = Save(file, DBNull.Value, Blank);
+        if (saved == null) Fail(res, 404, "setup"); else Send(res, 200, "{\"rev\":" + saved + "}");
+    }
+
+    static object Save(string file, object rev, string data)
+    {
+        using (SqlConnection db = Open(file))
+        using (SqlCommand cmd = new SqlCommand(SaveAll, db))
         {
-            cmd.CommandText = "UPDATE dbo.FriendPostState SET Rev = Rev + 1, Data = N'{\"myId\":\"\",\"groups\":[],\"neighbors\":[],\"marks\":{}}', SavedAt = SYSUTCDATETIME() OUTPUT inserted.Rev WHERE Id = 1";
-            db.Open();
-            object saved = cmd.ExecuteScalar();
-            if (saved == null) Fail(res, 404, "setup");
-            else Send(res, 200, "{\"rev\":" + saved + "}");
+            cmd.Parameters.Add("@data", SqlDbType.NVarChar, -1).Value = data;
+            cmd.Parameters.Add("@rev", SqlDbType.Int).Value = rev;
+            return cmd.ExecuteScalar();
         }
     }
 
     // ---------- 계정 ----------
     // 비밀번호는 되돌릴 수 없게 바꾼 값만 남긴다
-    public class Account { public string User { get; set; } public bool Admin { get; set; } public string Salt { get; set; } public string Hash { get; set; } }
-    const int MaxFails = 10, Days = 90, MaxAccounts = 50;
+    public class Account { public string User { get; set; } public bool Admin { get; set; } public bool Waiting { get; set; } public string Salt { get; set; } public string Hash { get; set; } }
+    const int MaxFails = 10, Days = 90, MaxAccounts = 50, MaxWaiting = 20;
     const string CookieName = "friendpost-login";
     static readonly object Gate = new object();
     static int fails;
@@ -208,7 +273,7 @@ public class FriendPostStore : IHttpHandler
     static bool GoodUser(string user) { return user.Length > 0 && user.Length <= 50; }
     static bool GoodPassword(string password) { return password.Length >= 8 && password.Length <= 100; }
     static Dictionary<string, object> Parse(string body) { try { return Json.Deserialize<Dictionary<string, object>>(body); } catch (Exception) { return null; } }
-    static string List(List<Account> all) { return Json.Serialize(all.ConvertAll(x => new Dictionary<string, object> { { "user", x.User }, { "admin", x.Admin } })); }
+    static string List(List<Account> all) { return Json.Serialize(all.ConvertAll(x => new Dictionary<string, object> { { "user", x.User }, { "role", x.Admin ? "admin" : x.Waiting ? "wait" : "user" } })); }
 
     static void First(HttpRequest req, HttpResponse res, string file, string body)
     {
@@ -225,37 +290,42 @@ public class FriendPostStore : IHttpHandler
         SignIn(req, res, a);
     }
 
-    static void Manage(HttpRequest req, HttpResponse res, string file, Account me, string body)
+    // 누구나 가입할 수 있으므로, 권한을 기다리는 계정 수를 제한해 마구 만들지 못하게 한다
+    static void Join(HttpRequest req, HttpResponse res, string file, string body)
     {
         Dictionary<string, object> d = Parse(body);
-        string action = Text(d, "action"), user = Text(d, "user"), password = Text(d, "password");
+        string user = Text(d, "user"), password = Text(d, "password");
+        if (!GoodUser(user) || !GoodPassword(password)) { Fail(res, 400, "short"); return; }
+        Account a = new Account { User = user, Waiting = true };
         lock (Gate)
         {
             List<Account> all = LoadAccounts(file);
-            Account a = Find(all, user);
-            if (action == "add")
-            {
-                if (!GoodUser(user) || !GoodPassword(password)) { Fail(res, 400, "short"); return; }
-                if (a != null) { Fail(res, 400, "exists"); return; }
-                if (all.Count >= MaxAccounts) { Fail(res, 400, "many"); return; }
-                a = new Account { User = user };
-                SetPassword(a, password);
-                all.Add(a);
-            }
-            else if (a == null) { Fail(res, 400, "nouser"); return; }
-            else if (action == "password")
-            {
-                if (!GoodPassword(password)) { Fail(res, 400, "short"); return; }
-                SetPassword(a, password); // 이 계정으로 로그인한 기기는 모두 풀린다
-            }
-            else if (action == "remove")
-            {
-                if (a.Admin) { Fail(res, 400, "keepadmin"); return; }
-                all.Remove(a);
-            }
+            if (all.Count == 0) { Fail(res, 403, "noaccount"); return; }
+            if (Find(all, user) != null) { Fail(res, 400, "exists"); return; }
+            if (all.Count >= MaxAccounts || all.FindAll(x => x.Waiting).Count >= MaxWaiting) { Fail(res, 400, "many"); return; }
+            SetPassword(a, password);
+            all.Add(a);
+            SaveAccounts(file, all);
+        }
+        SignIn(req, res, a);
+    }
+
+    // 자기 계정은 바꾸거나 지울 수 없으므로 시스템 관리자가 적어도 한 명은 남는다
+    static void Manage(HttpResponse res, string file, Account me, string body)
+    {
+        Dictionary<string, object> d = Parse(body);
+        string action = Text(d, "action"), role = Text(d, "role");
+        lock (Gate)
+        {
+            List<Account> all = LoadAccounts(file);
+            Account self = Find(all, me.User), a = Find(all, Text(d, "user"));
+            if (self == null || !self.Admin) { Fail(res, 403, "admin"); return; } // 그 사이 다른 시스템 관리자가 권한을 뺐다
+            if (a == null) { Fail(res, 400, "nouser"); return; }
+            if (a == self) { Fail(res, 400, "self"); return; }
+            if (action == "remove") all.Remove(a);
+            else if (action == "role" && (role == "wait" || role == "user" || role == "admin")) { a.Admin = role == "admin"; a.Waiting = role == "wait"; }
             else { Fail(res, 400, "bad"); return; }
             SaveAccounts(file, all);
-            if (action == "password" && a.User == me.User) AddLogin(req, res, a); // 내 비밀번호를 바꾼 이 기기는 로그인을 유지한다
             Send(res, 200, List(all));
         }
     }

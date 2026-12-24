@@ -124,9 +124,10 @@ const WHY = {
   admin: '시스템 관리자만 할 수 있어요.',
   short: '아이디를 적고, 비밀번호는 8자 이상으로 정해 주세요.',
   exists: '이미 있는 아이디예요.',
-  many: '계정은 50개까지 만들 수 있어요.',
+  many: '지금은 가입을 더 받을 수 없어요. 시스템 관리자에게 알려 주세요.',
   nouser: '없는 계정이에요. 목록을 다시 열어 주세요.',
-  keepadmin: '시스템 관리자 계정은 지울 수 없어요.',
+  self: '지금 로그인한 자기 계정은 바꾸거나 지울 수 없어요.',
+  waiting: '가입했어요. 시스템 관리자가 권한을 주면 이웃 목록을 볼 수 있어요.',
   wrong: '아이디나 비밀번호가 맞지 않아요.',
   locked: '여러 번 틀려서 잠시 막혔어요. 10분 뒤에 다시 해 주세요.',
   changed: '다른 브라우저와 동시에 바꿨어요. 다시 해 주세요.',
@@ -409,6 +410,7 @@ return {
   installed,
   go,
   first: (info) => db('POST', '?first', JSON.stringify(info)), // 처음 만드는 계정은 시스템 관리자가 된다
+  join: (info) => db('POST', '?join', JSON.stringify(info)), // 회원가입. 권한은 시스템 관리자가 준다
   accounts: (info) => (info ? db('POST', '?accounts', JSON.stringify(info)) : db('GET', '?accounts')),
   login: (info) => db('POST', '?login', JSON.stringify(info)), // 비밀번호는 남기지 않고, 서버가 준 로그인 표시만 쿠키에 남는다
   // 다른 기기(pc=false)에서 로그아웃하면 자기 브라우저에 있던 목록으로 돌아간다. 이 PC는 계속 같은 목록을 쓴다.
