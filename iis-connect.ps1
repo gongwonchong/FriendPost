@@ -1,10 +1,12 @@
 ﻿# IIS에 이웃 새 글을 설치하거나 이미 설치된 곳을 새 버전으로 바꿉니다. 되돌리기: -Remove
 # 필요한 것은 모두 앱 폴더 안(화면 파일과 web.config)에 두므로, 폴더 이름이나 도메인이 바뀌어도 그대로 동작합니다.
 # -TestRoot 는 IIS를 건드리지 않고 지정한 폴더를 사이트 폴더로 여겨 파일만 고쳐 보는 점검용입니다.
-param([switch]$Remove, [string]$TestRoot, [switch]$Elevated)
+# update.ps1은 커밋에서 꺼낸 사본의 이 파일을 실행하면서, 원래 폴더(-Root)와 그 커밋(-Commit)을 알려 줍니다.
+param([switch]$Remove, [string]$TestRoot, [switch]$Elevated, [string]$Root, [ValidatePattern('^([0-9a-f]{40})?$')][string]$Commit)
 $ErrorActionPreference = 'Stop'
 $RulePrefix = 'NeighborFeed-'
 $DefaultFolder = 'FriendPost'
+if (-not $Root) { $Root = $PSScriptRoot } # 기록과 data.json이 있는 폴더
 $Source = Join-Path $PSScriptRoot 'public'
 # IIS에 복사할 파일. 서버 파일을 먼저, 첫 화면(index.html)을 마지막에 바꾼다. public에 파일을 더하면 여기에도 적는다.
 $AppFiles = @('store.ashx', 'data.js') +
@@ -104,12 +106,12 @@ function Uninstall-App([string]$Dir) {
 function Get-SourceVersion {
   $ErrorActionPreference = 'SilentlyContinue'
   $v = [ordered]@{ commit = ''; date = ''; changed = $false; at = [DateTime]::UtcNow.ToString('o') }
-  if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')) -and (Get-Command git)) {
+  if ((Test-Path -LiteralPath (Join-Path $Root '.git')) -and (Get-Command git)) {
     # 관리자 창이 다른 계정이어도 이 폴더의 기록은 읽을 수 있게 한다
-    $git = @('-c', "safe.directory=$($PSScriptRoot -replace '\\', '/')", '-C', $PSScriptRoot)
-    if ("$(& git @git log -1 '--date=format-local:%Y-%m-%d %H:%M' '--format=%H %cd' 2>$null)" -match '^([0-9a-f]{40}) (.+)$') {
+    $git = @('-c', "safe.directory=$($Root -replace '\\', '/')", '-C', $Root)
+    if ("$(& git @git log -1 '--date=format-local:%Y-%m-%d %H:%M' '--format=%H %cd' $(if ($Commit) { $Commit } else { 'HEAD' }) 2>$null)" -match '^([0-9a-f]{40}) (.+)$') {
       $v.commit = $Matches[1]; $v.date = $Matches[2]
-      $v.changed = [bool](& git @git status --porcelain --untracked-files=no -- public 2>$null)
+      $v.changed = -not $Commit -and [bool](& git @git status --porcelain --untracked-files=no -- public 2>$null)
     }
   }
   return $v
@@ -219,20 +221,21 @@ function Update-Files($Places, $Default, [bool]$Delete) {
 }
 
 if ($TestRoot) {
-  $root = (Resolve-Path -LiteralPath $TestRoot).ProviderPath
-  Update-Files @([pscustomobject]@{ Dir = $root; Path = '/'; Site = $null }) ([pscustomobject]@{ Dir = (Join-Path $root $DefaultFolder); Path = "/$DefaultFolder/"; Site = $null }) $Remove.IsPresent | ForEach-Object { if (-not $Remove) { [void](Write-Version $_) }; "$($_.Path)" }
+  $testDir = (Resolve-Path -LiteralPath $TestRoot).ProviderPath
+  Update-Files @([pscustomobject]@{ Dir = $testDir; Path = '/'; Site = $null }) ([pscustomobject]@{ Dir = (Join-Path $testDir $DefaultFolder); Path = "/$DefaultFolder/"; Site = $null }) $Remove.IsPresent | ForEach-Object { if (-not $Remove) { [void](Write-Version $_) }; "$($_.Path)" }
   return
 }
 
 # 관리자 창은 다른 계정일 수 있으므로, 권한을 올리기 전에 지금 사용자에게 등록한다
 if (-not $Elevated) {
-  try { Set-UpdateLink 'friendpost-update' (Join-Path $PSScriptRoot 'update.bat') $Remove.IsPresent }
+  try { Set-UpdateLink 'friendpost-update' (Join-Path $Root 'update.bat') $Remove.IsPresent }
   catch { Write-Host "업데이트 버튼을 등록하지 못했습니다: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
-  $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Elevated"
+  $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Elevated -Root `"$Root`""
+  if ($Commit) { $argLine += " -Commit $Commit" }
   if ($Remove) { $argLine += ' -Remove' }
   Start-Process powershell.exe -Verb RunAs -ArgumentList $argLine
   return
@@ -254,8 +257,8 @@ try {
   $default = [pscustomobject]@{ Dir = (Join-Path ([Environment]::ExpandEnvironmentVariables($site.physicalPath)) $DefaultFolder); Path = "/$DefaultFolder/"; Site = $site; Pool = $site.applicationPool }
 
   $proxy = @{ PSPath = 'MACHINE/WEBROOT/APPHOST'; Filter = 'system.webServer/proxy'; Name = 'enabled' }
-  $flag = Join-Path $PSScriptRoot '.iis-proxy-enabled-by-app'
-  $applied = Join-Path $PSScriptRoot '.iis-applied' # 적용한 앱 폴더 목록. update.ps1이 관리자 권한 없이 비교할 때 쓴다
+  $flag = Join-Path $Root '.iis-proxy-enabled-by-app'
+  $applied = Join-Path $Root '.iis-applied' # 적용한 앱 폴더 목록. update.ps1이 관리자 권한 없이 비교할 때 쓴다
   $wasOn = (Get-WebConfigurationProperty @proxy).Value
   try {
     if ($Remove) {
@@ -272,7 +275,7 @@ try {
       $wait = 3
     } else {
       $blogId = ''
-      $dataFile = Join-Path $PSScriptRoot 'data.json'
+      $dataFile = Join-Path $Root 'data.json'
       if (Test-Path -LiteralPath $dataFile) { $my = (Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 | ConvertFrom-Json).myId; if ($my) { $blogId = $my } }
       if (-not $blogId) { $blogId = Read-Host '확인에 쓸 네이버 블로그 아이디(내 블로그)를 적어 주세요' }
       if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $true; Set-Content -LiteralPath $flag '1' }
