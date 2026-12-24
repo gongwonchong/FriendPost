@@ -576,6 +576,7 @@ localStorage.removeItem('open'); // 예전에 고르던 글 여는 방식
 let readWin = null;
 let readKey = ''; // 네이버 창에 열려 있는 글과 보기 방식
 function showRead() {
+  clearTimeout(leaveTimer);
   const key = mode + current.key;
   if (readWin && !readWin.closed && readKey === key) return readWin.focus(); // 읽던 자리를 잃지 않게 앞으로만
   readKey = key;
@@ -583,6 +584,14 @@ function showRead() {
   if (!readWin) toast('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
 }
 function closeRead() { readWin?.close(); readWin = null; }
+// 글창을 벗어나 이 화면으로 돌아오면 글창을 닫는다.
+// 돌아오면서 누른 버튼이 글을 다시 부르거나(댓글 달기, 다른 글) 곧바로 다른 창으로 가면 닫지 않는다.
+let leaveTimer;
+addEventListener('focus', () => {
+  clearTimeout(leaveTimer);
+  leaveTimer = setTimeout(closeRead, 500);
+});
+addEventListener('blur', () => clearTimeout(leaveTimer));
 // 화면 안(iframe)에 넣은 네이버 페이지에는 브라우저가 로그인 정보를 보내지 않는다.
 // 그래서 댓글은 진짜 네이버 창으로 열고, 글 옆에 비워 둔 자리에 맞춰 띄운다.
 let sideOpen = false; // 한 번 열면 다른 글을 골라도 열어 둔다
@@ -675,8 +684,8 @@ function renderFrame() {
   if (!p) return $('frame').replaceChildren();
   if (winMode()) return $('frame').replaceChildren(h('div', { className: 'note' },
     h('p', {}, h('b', {}, '글은 이 자리에 네이버 창으로 열립니다.')),
-    h('p', {}, '안 보이면 이 화면 뒤에 있는 것입니다.'),
-    h('button', { className: 'primary', onclick: showRead }, '글 앞으로')));
+    h('p', {}, '이 화면으로 돌아오면 글창은 저절로 닫힙니다.'),
+    h('button', { className: 'primary', onclick: showRead }, '글 열기')));
   // 매번 새 iframe을 만들어 '뒤로 가기' 기록이 쌓이지 않게 하고, 안쪽 페이지가 이 화면을 통째로 바꾸지는 못하게 한다
   // PC 페이지에는 블로그 메뉴가 함께 나오므로, 글만 볼 때는 네이버의 글 전용 화면을 쓴다
   $('frame').replaceChildren(frame(p.title, readUrl(p)));
