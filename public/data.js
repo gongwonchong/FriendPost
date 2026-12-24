@@ -6,7 +6,7 @@ const ID_RE = /^[a-z0-9_-]{2,40}$/i;
 const KEY_RE = /^[a-z0-9_-]{2,40}\/\d{1,20}$/i;
 
 // ---------- 저장 ----------
-// 이웃 목록과 완료 표시는 이 브라우저(localStorage)에 JSON으로 둔다. MSSQL로 설치했으면 설정에서 연결해 DB(store.ashx)에 둔다
+// 이웃 목록과 완료 표시는 이 브라우저(localStorage)에 JSON으로 둔다. MSSQL을 고르면 DB(store.ashx)에 둔다
 const STORE = 'friendpost';
 const EMPTY = { myId: '', groups: [], neighbors: [], marks: {} };
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -75,20 +75,20 @@ function change(fn) {
     }
   });
 }
-// 설치할 때 고른 저장 방식(json, mssql). JSON이면 로그인과 MSSQL을 쓰지 않는다. 알 수 없으면 오류를 내서, DB를 쓰던 화면이 옛 목록을 보여주지 않게 한다.
+// 저장 방식(json, mssql). 계정이나 DB 연결을 만들어 두었으면 MSSQL이다.
+// 서버에 묻지 못하면 오류를 낸다. DB를 쓰던 화면은 옛 목록을 보여주지 않도록 MSSQL로 두고, 아니면 JSON으로 쓴다.
 let mode = '';
 async function setup() {
-  let res;
-  try { res = await fetch('setup.json', { cache: 'no-store', signal: AbortSignal.timeout(10000) }); } catch { throw Object.assign(new Error('setup'), { db: true, code: 0, why: '' }); }
-  if (!res.ok && res.status !== 404) throw Object.assign(new Error('setup'), { db: true, code: res.status, why: '' });
-  mode = res.ok && (await res.json().catch(() => ({}))).store === 'mssql' ? 'mssql' : 'json';
-  if (mode === 'json' && where === 'db') { // MSSQL에서 JSON으로 되돌린 브라우저. 나중에 다시 옮기면 새로 연결한다
+  let info;
+  try { info = await db('GET', '?me'); } catch (e) { mode = where === 'db' ? 'mssql' : 'json'; throw e; }
+  mode = info.account || info.ready ? 'mssql' : 'json';
+  if (mode === 'json' && where === 'db') { // JSON으로 되돌린 경우. 나중에 다시 옮기면 새로 연결한다
     where = 'browser';
     rev = null;
     localStorage.setItem(WHERE, where);
     load();
   }
-  return mode;
+  return info;
 }
 async function init() {
   if (where !== 'db') load(); // 브라우저 저장은 설치 방식을 몰라도 바로 쓸 수 있다
@@ -367,7 +367,6 @@ return {
   use,
   mode: () => mode,
   setup,
-  me: () => db('GET', '?me'),
   first: (info) => db('POST', '?first', JSON.stringify(info)), // 처음 만드는 계정은 시스템 관리자가 된다
   accounts: (info) => (info ? db('POST', '?accounts', JSON.stringify(info)) : db('GET', '?accounts')),
   login: (info) => db('POST', '?login', JSON.stringify(info)), // 비밀번호는 남기지 않고, 서버가 준 로그인 표시만 쿠키에 남는다
@@ -393,6 +392,12 @@ return {
   refresh,
   feed: readFeed,
   myPosts,
+  // 이웃 목록과 완료 표시를 모두 지운다
+  reset: () => queued(async () => {
+    if (where === 'db') rev = (await db('POST', '?reset')).rev;
+    state = structuredClone(EMPTY);
+    if (where !== 'db') save();
+  }),
   restore(raw) { const next = clean(raw); return change(() => { state = structuredClone(next); }); },
 };
 })();

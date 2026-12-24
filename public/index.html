@@ -169,6 +169,14 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .backup h3, .backup p { width: 100%; margin: 0; }
 .backup p { font-size: 13px; }
 .backup .themes, #dbForm, #keyForm, #jsonBox { width: 100%; }
+button.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
+button.danger:hover:not(:disabled) { background: #8f1d17; }
+#rsInfo { white-space: pre-line; }
+#rsErr { color: var(--warn); }
+#modeDlg { max-width: 440px; padding: 20px; }
+#modeDlg h2 { margin: 0 0 12px; font-size: 18px; }
+#modeDlg button { display: grid; gap: 4px; width: 100%; height: auto; padding: 12px; margin-bottom: 8px; text-align: left; white-space: normal; }
+#modeDlg span, #modeDlg p { font-size: 13px; margin: 0; }
 #jsonBox:not([hidden]) { display: grid; gap: 6px; justify-items: start; }
 #dbForm:not([hidden]), #keyForm:not([hidden]) { display: grid; gap: 8px; }
 #dbForm label, #keyForm label { font-size: 13px; display: grid; gap: 3px; }
@@ -218,6 +226,18 @@ dialog.page[open] { display: flex; flex-direction: column; }
   </main>
 </div>
 
+<dialog id="rsDlg" role="alertdialog" aria-labelledby="rsT" aria-describedby="rsInfo">
+  <h2 id="rsT">정말 초기화할까요?</h2>
+  <p id="rsInfo"></p>
+  <p id="rsErr" role="alert"></p>
+  <div class="row"><button id="rsNo" autofocus>취소</button><button class="danger" id="rsYes">모두 지우기</button></div>
+</dialog>
+<dialog id="modeDlg" aria-labelledby="modeT">
+  <h2 id="modeT">이웃 목록을 어디에 저장할까요?</h2>
+  <button id="modeJson"><b>JSON</b><span>이 기기의 브라우저에만 저장되어 다른 기기에서는 볼 수 없습니다. 로그인이 필요 없습니다.</span></button>
+  <button id="modeSql"><b>MSSQL</b><span>데이터베이스에 저장되어 다른 기기에서도 로그인하면 같은 목록을 볼 수 있습니다. ASP.NET 4.8과 SQL Server가 필요합니다.</span></button>
+  <p id="modeInfo" role="status">JSON으로 시작해도 나중에 설정에서 MSSQL로 옮길 수 있습니다.</p>
+</dialog>
 <dialog id="addDlg" class="page" aria-labelledby="addT">
   <div class="phead"><h2 id="addT">설정</h2><button id="addDone">닫기</button></div>
   <div class="pbody">
@@ -264,6 +284,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
         </form>
       </section>
       <section class="backup"><h3>백업</h3><p>이웃 목록을 파일로 옮깁니다.</p><button id="bSave">백업 저장</button><button id="bLoad">백업 불러오기</button><input type="file" id="bFile" accept=".json,application/json" hidden></section>
+      <section class="backup"><h3>초기화</h3><p id="rsWhy"></p><button class="danger" id="rsOpen">초기화</button></section>
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
     <div class="gmain" id="cMain" hidden>
@@ -832,6 +853,7 @@ $('bFile').onchange = async (e) => {
 };
 $('addDone').onclick = () => $('addDlg').close();
 $('addDlg').onclose = () => {
+  moving = false;
   closeAdmin();
   closeBuddy();
   const was = mine();
@@ -855,27 +877,31 @@ function showMe(msg) {
   $('keyOff').hidden = !me.user;
   $('acOpen').hidden = !me.admin;
   $('upRun').disabled = !me.admin || !me.pc;
+  $('rsOpen').disabled = !me.admin;
+  $('rsWhy').textContent = me.admin ? '이웃 목록과 완료 표시를 모두 지웁니다.' : '이웃 목록과 완료 표시를 모두 지웁니다. 시스템 관리자만 할 수 있습니다.';
   $('upInfo').textContent = !me.pc ? '업데이트는 앱을 설치한 PC에서만 할 수 있습니다.' : 'GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.';
 }
+const NO_ASP = 'IIS의 ASP.NET 4.8 기능이 필수입니다. Windows 기능 켜기/끄기 → 인터넷 정보 서비스 → World Wide Web 서비스 → 응용 프로그램 개발 기능에서 켠 뒤 다시 해 주세요.';
+const askWhy = (e) => (e.code === 404 && !e.why ? NO_ASP : dbWhy(e));
+let moving = false; // JSON에서 MSSQL로 옮기려고 첫 계정을 만드는 중
 async function loadMe() {
-  try { await api.setup(); } catch (e) { if (!api.mode()) { showStore(dbWhy(e)); return; } }
-  $('keyBox').hidden = api.mode() !== 'mssql';
-  if (api.mode() !== 'mssql') { // JSON으로 설치하면 계정이 없으므로 업데이트도 로그인 없이 한다
-    me = { pc: true, user: '', admin: true, account: true };
-    showMe();
-    return;
-  }
-  try { me = await api.me(); showMe(); }
-  catch (e) { me = { pc: true, user: '', admin: false, account: false }; showMe(e.code === 404 ? '로그인하려면 IIS의 ASP.NET 4.8 기능이 필수입니다. 켜기 전에는 앱을 설치한 PC에서 update.bat을 직접 실행해 업데이트하세요.' : dbWhy(e)); }
+  let info = null, why = '';
+  try { info = await api.setup(); } catch (e) { why = askWhy(e); }
+  const json = api.mode() === 'json';
+  $('keyBox').hidden = json && !moving;
+  // JSON이면 계정이 없으므로 업데이트도 로그인 없이 한다
+  me = info && (!json || moving) ? info : { pc: info?.pc ?? true, user: '', admin: json, account: json };
+  showMe(json ? '' : why);
 }
 let dbReady = true; // 이 PC에서 MSSQL 접속 정보를 정해 두었는지(시스템 관리자일 때만 안다)
-// JSON으로 설치했으면 MSSQL로 옮기기를, MSSQL이면 이 PC의 시스템 관리자에게 접속 정보만 보여준다
+// JSON이면 MSSQL로 옮기기를, MSSQL이면 이 PC의 시스템 관리자에게 접속 정보만 보여준다
 function showStore(msg) {
-  const sql = api.mode() === 'mssql', on = api.where() === 'db', owner = me.admin && me.pc;
-  $('jsonBox').hidden = api.mode() !== 'json';
+  const sql = api.mode() === 'mssql' || moving, on = api.where() === 'db', owner = me.admin && me.pc;
+  $('jsonBox').hidden = sql;
+  $('toSql').disabled = !me.pc;
   $('dbForm').hidden = !sql || !owner;
   $('useDb').hidden = !sql || on || !me.user || (owner && !dbReady);
-  $('storeInfo').textContent = msg || (!sql ? '' : on ? 'MSSQL에 저장합니다. 연결한 브라우저와 기기가 모두 같은 목록을 씁니다.'
+  $('storeInfo').textContent = msg || (on && dbDown) || (!sql ? '' : on ? 'MSSQL에 저장합니다. 연결한 브라우저와 기기가 모두 같은 목록을 씁니다.'
     : owner && !dbReady ? 'SQL Server 정보를 입력해 주세요. 연결되기 전까지는 이 브라우저에만 저장합니다.'
     : me.user ? '지금은 이 브라우저에만 저장합니다.' : '지금은 이 브라우저에만 저장합니다. 로그인하면 MSSQL의 목록을 볼 수 있습니다.');
 }
@@ -894,27 +920,52 @@ async function loadConfig() {
   dbReady = c.ready;
 }
 $('useDb').onclick = () => useDb().catch((e) => showStore(dbWhy(e)));
-// 옮기기: iis-connect.ps1이 등록해 둔 주소로 move-to-mssql.bat을 실행하고, 설치가 바뀌면 새로 연다
-$('toSql').onclick = async () => {
-  if (!confirm('MSSQL로 옮길까요?\n시스템 관리자 계정을 만들고 SQL Server에 연결하면 이 브라우저의 목록이 옮겨집니다. ASP.NET 4.8이 켜져 있어야 합니다.')) return;
-  $('toSql').disabled = true;
-  location.href = 'friendpost-mssql:run';
-  showStore('브라우저와 Windows가 물으면 허용해 주세요. 끝나면 자동으로 다시 열립니다.');
-  for (const end = Date.now() + 90000; Date.now() < end;) {
-    await new Promise((r) => setTimeout(r, 2000));
-    if (await api.setup().catch(() => '') !== 'mssql') continue;
-    await new Promise((r) => setTimeout(r, 1500)); // 나머지 파일까지 복사되기를 기다린다
-    return location.reload();
-  }
-  showStore('아직 바뀌지 않았어요. 앱을 설치한 PC에서 move-to-mssql.bat을 직접 실행해 주세요.');
-  $('toSql').disabled = false;
+// MSSQL을 고르면 시스템 관리자 계정 만들기부터 시작한다. 계정을 만들기 전에 닫으면 JSON 그대로다.
+async function startSql(info) {
+  try { await api.setup(); } catch (e) { info.textContent = askWhy(e); return false; }
+  moving = true;
+  openAdd();
+  return true;
+}
+$('toSql').onclick = () => startSql($('storeInfo'));
+// 초기화: MSSQL이면 시스템 관리자만 할 수 있고, 서버도 권한을 다시 확인한다
+$('rsOpen').onclick = () => {
+  const done = Object.keys(S.marks || {}).length;
+  $('rsInfo').textContent = `이웃 ${S.neighbors.length}명과 그룹 ${S.groups.length}개, 완료 표시 ${done}개, 내 블로그 아이디가 지워집니다. 되돌릴 수 없으니 필요하면 먼저 백업을 저장하세요.`
+    + (api.where() === 'db' ? '\n모든 기기와 계정이 함께 쓰는 MSSQL의 목록이 지워집니다. 계정과 SQL 접속 정보는 그대로 둡니다.' : '\n이 브라우저에 저장된 목록만 지워집니다.');
+  $('rsErr').textContent = '';
+  $('rsDlg').showModal();
 };
+$('rsNo').onclick = () => $('rsDlg').close();
+$('rsYes').onclick = async () => {
+  $('rsYes').disabled = true;
+  try {
+    await api.reset();
+    $('rsDlg').close();
+    await reloadState();
+    group = null;
+    blog = '';
+    resetOld();
+    openAdd();
+    toast('초기화했어요.');
+  } catch (e) { $('rsErr').textContent = dbWhy(e); }
+  $('rsYes').disabled = false;
+};
+// 앱을 설치한 PC에서 처음 열면 저장 방식을 한 번 묻는다
+const ASKED = 'friendpost-asked';
+function askMode(info) {
+  if (api.mode() !== 'json' || localStorage.getItem(ASKED) || $('addDlg').open) return;
+  if (info ? info.pc : /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) $('modeDlg').showModal();
+}
+$('modeJson').onclick = () => { localStorage.setItem(ASKED, '1'); $('modeDlg').close(); };
+$('modeSql').onclick = async () => { if (await startSql($('modeInfo'))) { localStorage.setItem(ASKED, '1'); $('modeDlg').close(); } };
 $('keyForm').onsubmit = async (e) => {
   e.preventDefault();
   const info = { user: $('keyUser').value, password: $('keyPass').value };
   $('keyGo').disabled = true;
   try {
     await (me.account ? api.login(info) : api.first(info));
+    moving = false;
     $('keyPass').value = '';
     if (dbDown) await start();
     await loadMe();
@@ -1022,7 +1073,7 @@ async function start() {
   S = api.state();
   loadFeed();
 }
-start();
+start().then(() => api.setup().catch(() => null)).then(askMode);
 </script>
 </body>
 </html>

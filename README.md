@@ -33,14 +33,14 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 ### 4. IIS에 연결하기
 
 1. `iis-connect.bat`을 더블클릭하고 관리자 권한을 허용합니다.
-2. 이웃 목록을 저장할 방식을 고릅니다. JSON으로 시작해도 나중에 설정 창의 **MSSQL로 옮기기**로 바꿀 수 있습니다. MSSQL에서 JSON으로 되돌리려면 설정에서 백업을 저장하고 `change-store.bat`을 실행합니다.
+2. 창에 **완료**가 나오면 브라우저 주소창에 `localhost/FriendPost`를 입력합니다. `localhost` 첫 화면과 다른 페이지는 건드리지 않습니다.
+3. 처음 열면 이웃 목록을 저장할 방식을 묻습니다. JSON으로 시작해도 나중에 설정 창의 **MSSQL로 옮기기**로 바꿀 수 있습니다.
 
    | 방식 | 어디서 볼 수 있나 | 로그인 | 필요한 것 |
    | --- | --- | --- | --- |
    | **JSON** | 이 기기의 브라우저에서만. 다른 기기에서는 볼 수 없습니다 | 없음 | 없음 |
    | **MSSQL** | 다른 기기에서도 로그인하면 같은 목록을 볼 수 있습니다 | 있음 | ASP.NET 4.8, SQL Server |
 
-3. 창에 **완료**가 나오면 브라우저 주소창에 `localhost/FriendPost`를 입력합니다. `localhost` 첫 화면과 다른 페이지는 건드리지 않습니다.
 4. MSSQL을 골랐다면 아래 [MSSQL로 저장하기](#mssql로-저장하기)를 이어서 합니다.
 
 **실패**가 나오면 원래 IIS 설정으로 되돌려집니다. 1, 2단계가 끝났는지 확인하고 다시 실행하세요.
@@ -59,11 +59,11 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 바꾼 뒤에도 업데이트는 옮긴 곳을 찾아 반영합니다(사이트 폴더 자체나 바로 아래 폴더).
 
 - 이웃 목록은 도메인마다 따로 저장되므로, 도메인을 바꾸면 백업 저장·불러오기로 옮깁니다. 폴더 이름만 바꾸면 그대로 남습니다.
-- 이 PC에 접속할 수 있는 다른 기기에서도 화면이 열리고 네이버 공개 글을 받을 수 있습니다. 이웃 목록은 MSSQL로 설치하고 로그인한 기기에서만 보입니다. 인터넷에 공개한다면 IIS에서 접속을 제한하세요.
+- 이 PC에 접속할 수 있는 다른 기기에서도 화면이 열리고 네이버 공개 글을 받을 수 있습니다. 이웃 목록은 MSSQL로 저장하고 로그인한 기기에서만 보입니다. 인터넷에 공개한다면 IIS에서 접속을 제한하세요.
 
 ## MSSQL로 저장하기
 
-설치할 때 MSSQL을 골랐거나 설정에서 **MSSQL로 옮기기**를 누른 경우에만 해당합니다. JSON으로 설치하면 로그인과 계정 기능이 없습니다.
+처음 열 때 MSSQL을 골랐거나 설정에서 **MSSQL로 옮기기**를 누른 경우에만 해당합니다. JSON이면 로그인과 계정 기능이 없습니다.
 
 **IIS의 ASP.NET 4.8 기능이 필수입니다.** Windows 기능 켜기/끄기 → 인터넷 정보 서비스 → World Wide Web 서비스 → 응용 프로그램 개발 기능 → **ASP.NET 4.8**을 직접 켜 주세요.
 
@@ -71,7 +71,12 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 2. 앱을 설치한 PC에서 설정(톱니바퀴)을 열고 계정을 만듭니다. 처음 만드는 계정이 **시스템 관리자**가 됩니다.
 3. **저장 방식**에 주소(예: `.\SQLEXPRESS`), 아이디, 비밀번호, 데이터베이스 이름을 넣고 **연결하고 저장**을 누릅니다. 데이터베이스가 없으면 만들고, 비어 있으면 지금 브라우저의 목록을 옮깁니다.
 
-설정 창의 업데이트, SQL 접속 정보, 계정 관리는 시스템 관리자만 쓸 수 있습니다. 비밀번호를 잊으면 `reset-accounts.bat`으로 계정을 모두 지우고 다시 만듭니다. 이웃 목록은 그대로 남습니다.
+설정 창의 업데이트, SQL 접속 정보, 계정 관리, 초기화는 시스템 관리자만 쓸 수 있습니다.
+
+앱 폴더(`C:\inetpub\wwwroot\FriendPost`)의 `App_Data`에서 파일을 지워 되돌릴 수 있습니다. 관리자 권한이 필요합니다.
+
+- **시스템 관리자 비밀번호를 잊었을 때**: `friendpost-accounts.json`을 지우고 설정에서 계정을 새로 만듭니다. 이웃 목록은 그대로 남습니다.
+- **JSON으로 되돌릴 때**: 설정에서 백업을 저장하고 `friendpost-accounts.json`과 `friendpost-db.dat`을 지운 뒤 백업을 불러옵니다.
 
 접속 정보는 앱 폴더의 `App_Data`에 이 PC에서만 풀 수 있게 암호화해 두고, 화면에 비밀번호를 다시 보여주지 않습니다.
 
@@ -99,14 +104,11 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 
 - `public/index.html`: 화면
 - `public/data.js`: 네이버 글 받기와 이웃 목록 저장
-- `public/store.ashx`: 로그인, 계정 관리, MSSQL 저장을 맡는 서버 파일(MSSQL로 설치할 때만 복사)
+- `public/store.ashx`: 로그인, 계정 관리, MSSQL 저장을 맡는 서버 파일
 - `iis-connect.ps1`: 화면 파일을 IIS에 복사하고, 네이버 주소 세 개(RSS, 글 목록, 댓글 수)를 앱 폴더에 연결
-- `move-to-mssql.bat`: 설정 창의 MSSQL로 옮기기가 실행하는 파일
-- `change-store.bat`: 저장 방식(JSON, MSSQL) 다시 고르기
-- `reset-accounts.bat`: 로그인 계정 모두 지우기
 - `update.ps1`: GitHub에서 최신 소스를 받고 `iis-connect.bat` 실행
 
-이웃 목록과 완료 표시는 쓰는 브라우저(localStorage)에 저장됩니다. MSSQL로 설치해 연결하면 입력한 SQL Server에 저장됩니다. JSON일 때 다른 브라우저나 PC로 옮기려면 설정의 백업 저장·불러오기를 씁니다.
+이웃 목록과 완료 표시는 쓰는 브라우저(localStorage)에 저장됩니다. MSSQL에 연결하면 입력한 SQL Server에 저장됩니다. JSON일 때 다른 브라우저나 PC로 옮기려면 설정의 백업 저장·불러오기를 씁니다.
 
 ## 한계
 

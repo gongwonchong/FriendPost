@@ -2,9 +2,10 @@
 <%@ Assembly Name="System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" %>
 // 로그인과 계정 관리, MSSQL 저장(선택 기능)을 맡는다.
 // 접속 정보: 이 PC에서 시스템 관리자로 로그인했을 때만   목록: 이 PC이거나 로그인한 기기   계정 관리: 시스템 관리자만
-// GET ?me            {"pc":이 PC인지,"user":로그인한 아이디,"admin":시스템 관리자인지,"account":계정이 하나라도 있는지}
+// GET ?me            {"pc":이 PC인지,"user":로그인한 아이디,"admin":시스템 관리자인지,"account":계정이 하나라도 있는지,"ready":MSSQL에 연결해 두었는지}
 // POST ?first        계정이 하나도 없을 때 이 PC에서 처음 만드는 계정. 시스템 관리자가 된다
 // POST ?login, ?logout
+// POST ?reset        목록과 완료 표시를 비운다(시스템 관리자만)
 // GET, POST ?accounts  계정 목록 / {"action":"add"|"password"|"remove","user","password"}
 // GET ?config        접속 정보(비밀번호 제외)
 // POST ?connect      설정 창에서 입력한 주소·아이디·비밀번호로 접속해 보고, 되면 App_Data에 암호화해 둔다
@@ -49,16 +50,17 @@ public class FriendPostStore : IHttpHandler
             Account me = Current(req, all);
             if (!post && ask == "me")
             {
-                Send(res, 200, Json.Serialize(new Dictionary<string, object> { { "pc", pc }, { "user", me == null ? "" : me.User }, { "admin", me != null && me.Admin }, { "account", all.Count > 0 } }));
+                Send(res, 200, Json.Serialize(new Dictionary<string, object> { { "pc", pc }, { "user", me == null ? "" : me.User }, { "admin", me != null && me.Admin }, { "account", all.Count > 0 }, { "ready", File.Exists(file) } }));
                 return;
             }
-            bool setup = ask == "config" || ask == "connect", manage = ask == "accounts";
+            bool setup = ask == "config" || ask == "connect", manage = ask == "accounts", reset = ask == "reset";
             if (setup && !pc) { Fail(res, 403, "remote"); return; }
-            if (me == null && (setup || manage || !pc)) { Fail(res, 403, all.Count == 0 ? "noaccount" : "signin"); return; }
-            if ((setup || manage) && !me.Admin) { Fail(res, 403, "admin"); return; }
+            if (me == null && (setup || manage || reset || !pc)) { Fail(res, 403, all.Count == 0 ? "noaccount" : "signin"); return; }
+            if ((setup || manage || reset) && !me.Admin) { Fail(res, 403, "admin"); return; }
             if (manage) { if (post) Manage(req, res, accounts, me, Body(req)); else Send(res, 200, List(all)); return; }
             if (req.HttpMethod == "GET" && ask == "config") Config(res, file);
             else if (req.HttpMethod == "POST" && ask == "connect") Connect(res, file, Body(req));
+            else if (post && reset) Reset(res, file);
             else if (req.HttpMethod == "GET") Read(res, file);
             else if (req.HttpMethod == "POST") Write(res, file, req.QueryString["rev"], Body(req));
             else Fail(res, 405, "method");
@@ -159,6 +161,20 @@ public class FriendPostStore : IHttpHandler
             db.Open();
             object saved = cmd.ExecuteScalar();
             if (saved == null) Fail(res, 409, "changed");
+            else Send(res, 200, "{\"rev\":" + saved + "}");
+        }
+    }
+
+    // 이웃 목록과 완료 표시를 비운다. 번호를 올려, 열려 있던 다른 화면이 옛 목록으로 덮어쓰지 못하게 한다.
+    static void Reset(HttpResponse res, string file)
+    {
+        using (SqlConnection db = new SqlConnection(Load(file)))
+        using (SqlCommand cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "UPDATE dbo.FriendPostState SET Rev = Rev + 1, Data = N'{\"myId\":\"\",\"groups\":[],\"neighbors\":[],\"marks\":{}}', SavedAt = SYSUTCDATETIME() OUTPUT inserted.Rev WHERE Id = 1";
+            db.Open();
+            object saved = cmd.ExecuteScalar();
+            if (saved == null) Fail(res, 404, "setup");
             else Send(res, 200, "{\"rev\":" + saved + "}");
         }
     }
