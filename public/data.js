@@ -137,7 +137,7 @@ const WHY = {
   write: '접속은 됐지만 접속 정보를 저장하지 못했어요. iis-connect.bat을 다시 실행해 주세요.',
   empty: '빈칸을 모두 채워 주세요.',
 };
-const why = (e) => WHY[e.why] || (e.code === 404 ? 'IIS의 ASP.NET 4.8 기능이 필수입니다. Windows 기능 켜기/끄기 → 인터넷 정보 서비스 → World Wide Web 서비스 → 응용 프로그램 개발 기능에서 켠 뒤 다시 해 주세요.' : 'MSSQL 저장 기능이 응답하지 않아요.');
+const why = (e) => WHY[e.why] || (/^query \d+$/.test(e.why) ? `SQL Server에 연결은 됐지만 목록을 읽거나 저장하지 못했어요. (SQL 오류 번호 ${e.why.slice(6)})` : '') || (e.code === 404 ? 'IIS의 ASP.NET 4.8 기능이 필수입니다. Windows 기능 켜기/끄기 → 인터넷 정보 서비스 → World Wide Web 서비스 → 응용 프로그램 개발 기능에서 켠 뒤 다시 해 주세요.' : 'MSSQL 저장 기능이 응답하지 않아요.');
 
 // ---------- 설치 ----------
 // 앱을 설치한 PC에서 저장 방식을 아직 정하지 않았으면 install.html을 거친다. 다른 기기는 바로 main.html을 쓴다.

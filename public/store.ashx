@@ -147,7 +147,7 @@ BEGIN TRAN;
 SELECT Rev, MyId FROM dbo.FriendPostInfo WITH (HOLDLOCK) WHERE Id = 1;
 SELECT Name FROM dbo.FriendPostGroups ORDER BY SortNo;
 SELECT BlogId, Name, GroupName FROM dbo.FriendPostNeighbors ORDER BY SortNo;
-SELECT BlogId + '/' + LogNo, Status, DATEDIFF_BIG(millisecond, '19700101', MarkedAt) FROM dbo.FriendPostMarks;
+SELECT BlogId, LogNo, Status, DATEDIFF_BIG(millisecond, '19700101', MarkedAt) FROM dbo.FriendPostMarks;
 COMMIT;";
 
     // @rev가 NULL이면(초기화) 번호를 확인하지 않는다. 번호가 다르면 아무것도 바꾸지 않고 빈 결과를 돌려준다.
@@ -212,7 +212,7 @@ IF @now IS NOT NULL SELECT @now;";
             row.NextResult();
             while (row.Read()) neighbors.Add(new Dictionary<string, object> { { "id", row.GetString(0) }, { "name", row.GetString(1) }, { "group", row.GetString(2) } });
             row.NextResult();
-            while (row.Read()) marks[row.GetString(0)] = new Dictionary<string, object> { { "status", row.GetString(1) }, { "at", row.GetInt64(2) } };
+            while (row.Read()) marks[row.GetString(0) + "/" + row.GetString(1)] = new Dictionary<string, object> { { "status", row.GetString(2) }, { "at", row.GetInt64(3) } };
         }
         JavaScriptSerializer big = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
         Send(res, 200, big.Serialize(new Dictionary<string, object> { { "rev", rev }, { "data", new Dictionary<string, object> { { "myId", myId }, { "groups", groups }, { "neighbors", neighbors }, { "marks", marks } } } }));
@@ -390,7 +390,7 @@ IF @now IS NOT NULL SELECT @now;";
         {
             case 18456: case 18452: case 18486: case 18487: case 18488: return "login";
             case 4060: case 916: case 262: case 229: case 2760: return "permission";
-            default: return "server";
+            default: return e.Class >= 20 || e.Number <= 0 ? "server" : "query " + e.Number; // 연결은 됐는데 쿼리가 실패하면 번호만 알려준다
         }
     }
 
