@@ -126,6 +126,13 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .steps button { white-space: nowrap; }
 #mDel { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; }
 #mDel:enabled { background: var(--warn); border-color: var(--warn); color: var(--panel); font-weight: 600; }
+#aMain h3, #aMain p { margin: 0 0 8px; }
+#acList { max-width: 560px; margin-bottom: 20px; }
+.acc { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.acc span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.acc small { display: block; color: var(--sub); }
+#acForm { display: grid; gap: 8px; max-width: 320px; }
+#acForm label { display: grid; gap: 3px; font-size: 13px; }
 #cMain { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; min-height: 240px; }
 #members { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; margin-top: 8px; }
 .mem { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -161,6 +168,11 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .backup { display: flex; flex-wrap: wrap; gap: 6px; }
 .backup h3, .backup p { width: 100%; margin: 0; }
 .backup p { font-size: 13px; }
+.backup .themes, #dbForm, #keyForm, #jsonBox { width: 100%; }
+#jsonBox:not([hidden]) { display: grid; gap: 6px; justify-items: start; }
+#dbForm:not([hidden]), #keyForm:not([hidden]) { display: grid; gap: 8px; }
+#dbForm label, #keyForm label { font-size: 13px; display: grid; gap: 3px; }
+#dbForm input, #keyForm input { width: 100%; min-width: 0; font-size: 14px; }
 @media (max-width: 760px) {
   .pbody { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
   .groups { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
@@ -222,14 +234,54 @@ dialog.page[open] { display: flex; flex-direction: column; }
           <label><input type="radio" name="theme" value="dark">다크</label>
         </div>
       </section>
+      <section class="backup" id="keyBox" hidden>
+        <h3>로그인</h3>
+        <p id="keyInfo" role="status"></p>
+        <form id="keyForm" hidden>
+          <label>아이디<input id="keyUser" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50"></label>
+          <label>비밀번호<input id="keyPass" type="password" autocomplete="current-password" maxlength="100"></label>
+          <button class="primary" id="keyGo">로그인</button>
+        </form>
+        <button id="acOpen" hidden>계정 관리</button><button id="keyOff" hidden>로그아웃</button>
+      </section>
       <section class="backup"><h3>업데이트</h3><p id="upInfo" role="status">GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.</p><button id="upRun">업데이트</button></section>
-      <section class="backup"><h3>백업</h3><p>이웃 목록은 이 브라우저에만 저장됩니다.</p><button id="bSave">백업 저장</button><button id="bLoad">백업 불러오기</button><input type="file" id="bFile" accept=".json,application/json" hidden></section>
+      <section class="backup">
+        <h3>저장 방식</h3>
+        <div id="jsonBox" hidden>
+          <p><b>JSON (지금)</b>: 이 기기의 브라우저에만 저장되어 다른 기기에서는 볼 수 없습니다. 로그인이 필요 없습니다.</p>
+          <p><b>MSSQL</b>: 데이터베이스에 저장되어 다른 기기에서도 로그인하면 같은 목록을 볼 수 있습니다. ASP.NET 4.8과 SQL Server가 필요합니다.</p>
+          <button id="toSql">MSSQL로 옮기기</button>
+        </div>
+        <p id="storeInfo" role="status"></p>
+        <button id="useDb" hidden>MSSQL 목록 쓰기</button>
+        <form id="dbForm" hidden>
+          <label>주소<input id="dbServer" placeholder=".\SQLEXPRESS" autocomplete="off" spellcheck="false" required maxlength="200"></label>
+          <label>아이디<input id="dbUser" autocomplete="off" spellcheck="false" required></label>
+          <label>비밀번호<input id="dbPass" type="password" autocomplete="off" required></label>
+          <label>데이터베이스<input id="dbName" value="FriendPost" autocomplete="off" spellcheck="false" required maxlength="100"></label>
+          <button class="primary" id="dbGo">연결하고 저장</button>
+          <p>IIS의 <b>ASP.NET 4.8 기능이 필수</b>입니다. Windows 기능 켜기/끄기 → 인터넷 정보 서비스 → World Wide Web 서비스 → 응용 프로그램 개발 기능에서 켭니다.</p>
+        </form>
+      </section>
+      <section class="backup"><h3>백업</h3><p>이웃 목록을 파일로 옮깁니다.</p><button id="bSave">백업 저장</button><button id="bLoad">백업 불러오기</button><input type="file" id="bFile" accept=".json,application/json" hidden></section>
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
     <div class="gmain" id="cMain" hidden>
       <p><b>네이버 관리 페이지는 이 자리에 창으로 열립니다.</b></p>
       <p id="cInfo" role="status">안 보이면 이 화면 뒤에 있는 것입니다.</p>
       <button class="primary" id="cShow">관리 페이지 앞으로</button>
+    </div>
+    <div class="gmain" id="aMain" hidden>
+      <h3>계정 관리</h3>
+      <p class="hint">일반 계정은 다른 기기에서 로그인해 이웃 목록을 보고 바꿀 수 있습니다. 업데이트, 저장 방식, 계정은 시스템 관리자만 바꿉니다. 이웃 목록은 모든 계정이 함께 씁니다.</p>
+      <div id="acList"></div>
+      <form id="acForm">
+        <h3 id="acT">계정 추가</h3>
+        <label>아이디<input id="acUser" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="50"></label>
+        <label>비밀번호 (8자 이상)<input id="acPass" type="password" autocomplete="new-password" maxlength="100"></label>
+        <div><button class="primary" id="acGo">추가</button> <button type="button" id="acCancel" hidden>취소</button></div>
+      </form>
+      <p id="acInfo" role="status"></p>
     </div>
     <div class="gmain" id="gMain">
       <div class="gtitle"><h3 id="gTitle"></h3><button class="plain" id="gDel">그룹 삭제</button></div>
@@ -272,10 +324,33 @@ let limit = PAGE;
 let mode = localStorage.getItem('mode') === 'pc' ? 'pc' : 'clean';
 const TABS = { todo: '남음', done: '완료', skip: '넘김' };
 
+let dbDown = ''; // 저장 방식이 MSSQL인데 목록을 받지 못한 까닭
+const DB_WHY = {
+  setup: '설정에서 MSSQL 주소와 아이디, 비밀번호를 입력해 주세요.',
+  remote: 'SQL 접속 정보는 앱을 설치한 PC에서만 바꿀 수 있어요.',
+  noaccount: '아직 계정이 없어요. 앱을 설치한 PC의 설정에서 시스템 관리자 계정을 먼저 만들어 주세요.',
+  signin: '설정에서 로그인해 주세요.',
+  admin: '시스템 관리자만 할 수 있어요.',
+  short: '아이디를 적고, 비밀번호는 8자 이상으로 정해 주세요.',
+  exists: '이미 있는 아이디예요.',
+  many: '계정은 50개까지 만들 수 있어요.',
+  nouser: '없는 계정이에요. 목록을 다시 열어 주세요.',
+  keepadmin: '시스템 관리자 계정은 지울 수 없어요.',
+  wrong: '아이디나 비밀번호가 맞지 않아요.',
+  locked: '여러 번 틀려서 잠시 막혔어요. 10분 뒤에 다시 해 주세요.',
+  changed: '다른 브라우저와 동시에 바꿨어요. 다시 해 주세요.',
+  login: '아이디나 비밀번호가 맞지 않거나, SQL Server가 SQL 로그인을 받지 않아요.',
+  permission: '이 아이디로는 데이터베이스를 열거나 만들 수 없어요. 권한을 확인해 주세요.',
+  server: 'SQL Server에 연결하지 못했어요. 주소와 실행 상태를 확인해 주세요.',
+  write: '접속은 됐지만 접속 정보를 저장하지 못했어요. iis-connect.bat을 다시 실행해 주세요.',
+  empty: '빈칸을 모두 채워 주세요.',
+};
+const dbWhy = (e) => DB_WHY[e.why] || (e.code === 404 ? 'MSSQL을 쓰려면 IIS의 ASP.NET 4.8 기능을 켜야 해요.' : 'MSSQL 저장 기능이 응답하지 않아요.');
 async function update(op, args) {
   try {
-    return api.update(op, args);
-  } catch {
+    return await api.update(op, args);
+  } catch (e) {
+    if (e.db) { toast('저장하지 못했어요. ' + dbWhy(e)); return null; }
     toast('저장하지 못했어요. 브라우저의 저장 공간이 막혀 있는지 확인해 주세요.');
     return null;
   }
@@ -397,6 +472,7 @@ function emptyList() {
     if (!S.myId) return h('div', { className: 'empty' }, h('p', {}, '내 블로그 아이디를 먼저 적어주세요.'), h('button', { className: 'primary', onclick: openAdd }, '아이디 적기'));
     return h('div', { className: 'empty' }, loading ? '글을 불러오는 중이에요.' : feed.get(S.myId)?.error || '글이 없어요.');
   }
+  if (dbDown) return h('div', { className: 'empty' }, h('p', {}, dbDown), h('button', { className: 'primary', onclick: start }, '다시 시도'), h('button', { onclick: openAdd }, '설정 열기'));
   if (!S.neighbors.length) return h('div', { className: 'empty' }, h('p', {}, '서로이웃 그룹을 담으면 새 글이 여기에 모입니다.'), h('button', { className: 'primary', onclick: openAdd }, '이웃 담기'), h('button', { onclick: () => $('bLoad').click() }, '백업 불러오기'));
   if (loading && tab === 'todo') return h('div', { className: 'empty' }, '글을 불러오는 중이에요.');
   return h('div', { className: 'empty' }, tab === 'todo' ? '이 조건에 남은 글이 없어요. 기간을 넓히면 더 볼 수 있습니다.' : '이 조건에 해당하는 글이 없어요.');
@@ -564,7 +640,7 @@ function extractIds(text) {
   const seen = new Set();
   return ids.filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
 }
-let pane = 'group'; // 설정 창 오른쪽에 보여줄 것: 이웃 그룹(group) 또는 네이버 댓글 관리(comments)
+let pane = 'group'; // 설정 창 오른쪽에 보여줄 것: 이웃 그룹(group) 네이버 댓글 관리(comments), 계정 관리(accounts)
 let gathered = false; // 설정 창에서 이웃을 새로 담았는지
 let group = null; // 설정 창에서 보고 있는 그룹
 const picked = new Set();
@@ -587,6 +663,8 @@ function openAdd() {
   $('myId').value = S.myId || '';
   $('addText').value = '';
   document.querySelector(`#themes input[value=${themePref()}]`).checked = true;
+  showStore();
+  loadMe().then(async () => { if (api.mode() === 'mssql' && me.admin && me.pc) await loadConfig(); showStore(); }).catch(() => {});
   say('');
   renderGroups();
   if (!$('addDlg').open) $('addDlg').showModal();
@@ -601,6 +679,8 @@ function renderGroups() {
   }, h('span', {}, label(g)), h('span', {}, S.neighbors.filter((n) => (n.group || '') === g).length + '명'))));
   $('allCm').setAttribute('aria-pressed', pane === 'comments');
   $('cMain').hidden = pane !== 'comments';
+  $('aMain').hidden = pane !== 'accounts';
+  $('acOpen').setAttribute('aria-pressed', pane === 'accounts');
   $('gNone').hidden = pane !== 'group' || group !== null;
   $('gMain').hidden = pane !== 'group' || group === null;
   if (pane !== 'comments') closeAdmin();
@@ -716,6 +796,8 @@ $('themes').onchange = (e) => { localStorage.setItem('theme', e.target.value); a
 const served = () => Promise.all(['./', 'data.js'].map((u) => fetch(u, { cache: 'no-store' }).then((r) => { if (!r.ok) throw Error(r.status); return r.text(); }))).then((t) => t.join('\n'));
 $('upRun').onclick = async () => {
   const info = $('upInfo');
+  await loadMe();
+  if (!me.admin || !me.pc) return;
   $('upRun').disabled = true;
   try {
     const before = await served();
@@ -742,7 +824,7 @@ $('bFile').onchange = async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file || (S.neighbors.length && !confirm(`지금 담긴 이웃 ${S.neighbors.length}명과 완료 표시를 파일 내용으로 바꿀까요?`))) return;
-  try { api.restore(JSON.parse(await file.text())); } catch { return toast('이웃 목록 파일을 읽지 못했어요.'); }
+  try { await api.restore(JSON.parse(await file.text())); } catch (e) { return toast(e.db ? '불러오지 못했어요. ' + dbWhy(e) : '이웃 목록 파일을 읽지 못했어요.'); }
   reloadState();
   group = null;
   openAdd();
@@ -761,7 +843,148 @@ $('addDlg').onclose = () => {
 };
 
 $('import').onclick = $('add').onclick = openAdd;
-$('refresh').onclick = () => { if (mine()) resetOld(); loadFeed(true); };
+// ---------- 저장 방식 ----------
+let me = { pc: true, user: '', admin: false, account: true }; // 이 PC인지, 누구로 로그인했는지, 계정이 하나라도 있는지
+// 업데이트, 저장 방식, 계정은 시스템 관리자만 바꿀 수 있다
+function showMe(msg) {
+  const first = !me.account && me.pc && !msg;
+  $('keyInfo').textContent = msg || (me.user ? `${me.user} (${me.admin ? '시스템 관리자' : '일반 계정'})` : first ? '아직 계정이 없습니다. 처음 만드는 계정이 시스템 관리자가 됩니다. 비밀번호는 8자 이상으로 정해 주세요.' : !me.account ? DB_WHY.noaccount : '업데이트와 저장 방식은 시스템 관리자만 바꿀 수 있습니다.');
+  $('keyForm').hidden = !!me.user || (!me.account && !first);
+  $('keyGo').textContent = first ? '시스템 관리자 만들기' : '로그인';
+  $('keyPass').autocomplete = first ? 'new-password' : 'current-password';
+  $('keyOff').hidden = !me.user;
+  $('acOpen').hidden = !me.admin;
+  $('upRun').disabled = !me.admin || !me.pc;
+  $('upInfo').textContent = !me.pc ? '업데이트는 앱을 설치한 PC에서만 할 수 있습니다.' : 'GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.';
+}
+async function loadMe() {
+  try { await api.setup(); } catch (e) { if (!api.mode()) { showStore(dbWhy(e)); return; } }
+  $('keyBox').hidden = api.mode() !== 'mssql';
+  if (api.mode() !== 'mssql') { // JSON으로 설치하면 계정이 없으므로 업데이트도 로그인 없이 한다
+    me = { pc: true, user: '', admin: true, account: true };
+    showMe();
+    return;
+  }
+  try { me = await api.me(); showMe(); }
+  catch (e) { me = { pc: true, user: '', admin: false, account: false }; showMe(e.code === 404 ? '로그인하려면 IIS의 ASP.NET 4.8 기능이 필수입니다. 켜기 전에는 앱을 설치한 PC에서 update.bat을 직접 실행해 업데이트하세요.' : dbWhy(e)); }
+}
+let dbReady = true; // 이 PC에서 MSSQL 접속 정보를 정해 두었는지(시스템 관리자일 때만 안다)
+// JSON으로 설치했으면 MSSQL로 옮기기를, MSSQL이면 이 PC의 시스템 관리자에게 접속 정보만 보여준다
+function showStore(msg) {
+  const sql = api.mode() === 'mssql', on = api.where() === 'db', owner = me.admin && me.pc;
+  $('jsonBox').hidden = api.mode() !== 'json';
+  $('dbForm').hidden = !sql || !owner;
+  $('useDb').hidden = !sql || on || !me.user || (owner && !dbReady);
+  $('storeInfo').textContent = msg || (!sql ? '' : on ? 'MSSQL에 저장합니다. 연결한 브라우저와 기기가 모두 같은 목록을 씁니다.'
+    : owner && !dbReady ? 'SQL Server 정보를 입력해 주세요. 연결되기 전까지는 이 브라우저에만 저장합니다.'
+    : me.user ? '지금은 이 브라우저에만 저장합니다.' : '지금은 이 브라우저에만 저장합니다. 로그인하면 MSSQL의 목록을 볼 수 있습니다.');
+}
+async function useDb() {
+  const ok = await api.use((there, here) => confirm(`MSSQL에 이웃 ${there.neighbors.length}명이 이미 저장돼 있어요. 그 목록을 쓸까요?\n이 브라우저의 목록 ${here.neighbors.length}명은 합쳐지지 않아요. 필요하면 취소하고 먼저 백업해 주세요.`));
+  if (!ok) return openAdd();
+  dbDown = '';
+  await reloadState();
+  resetOld();
+  openAdd();
+}
+// 저장된 접속 정보를 비밀번호만 빼고 채운다
+async function loadConfig() {
+  const c = await api.dbConfig();
+  if (c.ready) { $('dbServer').value = c.server; $('dbUser').value = c.user; $('dbName').value = c.database; }
+  dbReady = c.ready;
+}
+$('useDb').onclick = () => useDb().catch((e) => showStore(dbWhy(e)));
+// 옮기기: iis-connect.ps1이 등록해 둔 주소로 move-to-mssql.bat을 실행하고, 설치가 바뀌면 새로 연다
+$('toSql').onclick = async () => {
+  if (!confirm('MSSQL로 옮길까요?\n시스템 관리자 계정을 만들고 SQL Server에 연결하면 이 브라우저의 목록이 옮겨집니다. ASP.NET 4.8이 켜져 있어야 합니다.')) return;
+  $('toSql').disabled = true;
+  location.href = 'friendpost-mssql:run';
+  showStore('브라우저와 Windows가 물으면 허용해 주세요. 끝나면 자동으로 다시 열립니다.');
+  for (const end = Date.now() + 90000; Date.now() < end;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    if (await api.setup().catch(() => '') !== 'mssql') continue;
+    await new Promise((r) => setTimeout(r, 1500)); // 나머지 파일까지 복사되기를 기다린다
+    return location.reload();
+  }
+  showStore('아직 바뀌지 않았어요. 앱을 설치한 PC에서 move-to-mssql.bat을 직접 실행해 주세요.');
+  $('toSql').disabled = false;
+};
+$('keyForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const info = { user: $('keyUser').value, password: $('keyPass').value };
+  $('keyGo').disabled = true;
+  try {
+    await (me.account ? api.login(info) : api.first(info));
+    $('keyPass').value = '';
+    if (dbDown) await start();
+    await loadMe();
+    // 로그인하면 바로 함께 쓰는 목록으로 바꾼다. 아직 MSSQL에 연결하지 않았으면 이 PC에서는 접속 정보 칸이 나온다
+    if (api.where() === 'db') openAdd();
+    else try { await useDb(); } catch (err) { if (!me.pc || err.why !== 'setup') throw err; openAdd(); }
+  } catch (err) { $('keyInfo').textContent = err.why === 'setup' ? '로그인했어요. 앱을 설치한 PC에서 MSSQL에 연결하면 같은 목록을 볼 수 있어요.' : dbWhy(err); }
+  $('keyGo').disabled = false;
+};
+// ---------- 계정 관리 ----------
+let acEdit = ''; // 비밀번호를 바꾸는 중인 계정. 비어 있으면 계정 추가
+function acMode(user) {
+  acEdit = user;
+  $('acT').textContent = user ? `${user} 비밀번호 바꾸기` : '계정 추가';
+  $('acUser').value = user;
+  $('acUser').disabled = !!user;
+  $('acPass').value = '';
+  $('acGo').textContent = user ? '바꾸기' : '추가';
+  $('acCancel').hidden = !user;
+}
+function showAccounts(list) {
+  $('acList').replaceChildren(...list.map((a) => h('div', { className: 'acc' },
+    h('span', {}, a.user, h('small', {}, a.admin ? '시스템 관리자' : '일반 계정')),
+    h('button', { onclick: () => { acMode(a.user); $('acInfo').textContent = ''; $('acPass').focus(); } }, '비밀번호 바꾸기'),
+    h('button', { hidden: a.admin, onclick: () => { if (confirm(`${a.user} 계정을 지울까요? 이 계정으로 로그인한 기기는 바로 로그아웃됩니다.`)) acSend({ action: 'remove', user: a.user }, `${a.user} 계정을 지웠어요.`); } }, '삭제'))));
+}
+async function acSend(info, done) {
+  $('acGo').disabled = true;
+  try { showAccounts(await api.accounts(info)); acMode(''); $('acInfo').textContent = done || ''; }
+  catch (e) { $('acInfo').textContent = dbWhy(e); }
+  $('acGo').disabled = false;
+}
+$('acOpen').onclick = () => { pane = 'accounts'; renderGroups(); acSend(); };
+$('acCancel').onclick = () => acMode('');
+$('acForm').onsubmit = (e) => {
+  e.preventDefault();
+  const user = acEdit || $('acUser').value.trim();
+  acSend({ action: acEdit ? 'password' : 'add', user, password: $('acPass').value }, acEdit ? `${user} 비밀번호를 바꿨어요. 이 계정으로 로그인한 다른 기기는 로그아웃됩니다.` : `${user} 계정을 추가했어요.`);
+};
+$('keyOff').onclick = async () => {
+  try {
+    await api.logout(me.pc);
+    dbDown = '';
+    await reloadState();
+    resetOld();
+    openAdd();
+  } catch (err) { $('keyInfo').textContent = dbWhy(err); }
+};
+$('dbForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const info = { server: $('dbServer').value, user: $('dbUser').value, password: $('dbPass').value, database: $('dbName').value };
+  $('dbGo').disabled = true;
+  $('storeInfo').textContent = '연결하는 중…';
+  try {
+    await api.dbConnect(info);
+    $('dbPass').value = '';
+    if (api.where() === 'db') { await start(); openAdd(); } else await useDb();
+  } catch (err) { showStore(dbWhy(err)); }
+  $('dbGo').disabled = false;
+};
+// 다른 브라우저에서 바꾼 내용을 받아 온다
+async function pullState() {
+  try { await api.refresh(); } catch (e) { return toast(dbWhy(e)); }
+  const next = api.state();
+  if (JSON.stringify(next) === JSON.stringify(S)) return;
+  S = next;
+  render();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !dbDown && !$('addDlg').open) pullState(); });
+$('refresh').onclick = async () => { if (mine()) resetOld(); if (dbDown) return start(); await pullState(); loadFeed(true); };
 $('list').addEventListener('scroll', () => {
   const el = $('list');
   if (mine() && !old.error && el.scrollTop + el.clientHeight > el.scrollHeight - 300) loadOlder();
@@ -793,11 +1016,13 @@ $('cShow').onclick = showAdmin;
 $('q').oninput = $('days').onchange = () => { limit = PAGE; render(); };
 $('blogSel').onchange = (e) => { blog = e.target.value; limit = PAGE; render(); if (!blog || blog.startsWith('g:')) loadFeed(); };
 
-(async () => {
-  await api.init();
+async function start() {
+  dbDown = '';
+  try { await api.init(); } catch (e) { dbDown = e.db ? dbWhy(e) : 'MSSQL에 저장된 목록을 읽지 못했어요.'; }
   S = api.state();
   loadFeed();
-})();
+}
+start();
 </script>
 </body>
 </html>

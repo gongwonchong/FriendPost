@@ -6,7 +6,7 @@ const ID_RE = /^[a-z0-9_-]{2,40}$/i;
 const KEY_RE = /^[a-z0-9_-]{2,40}\/\d{1,20}$/i;
 
 // ---------- 저장 ----------
-// 이웃 목록과 완료 표시는 이 브라우저(localStorage)에만 둔다
+// 이웃 목록과 완료 표시는 이 브라우저(localStorage)에 JSON으로 둔다. MSSQL로 설치했으면 설정에서 연결해 DB(store.ashx)에 둔다
 const STORE = 'friendpost';
 const EMPTY = { myId: '', groups: [], neighbors: [], marks: {} };
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -29,14 +29,91 @@ function clean(raw) {
   return out;
 }
 let state = structuredClone(EMPTY);
+const WHERE = 'friendpost-store';
+let where = localStorage.getItem(WHERE) === 'db' ? 'db' : 'browser';
+let rev = null; // DB에서 마지막으로 받은 번호. 아직 받지 못했으면 null
+let chain = Promise.resolve(); // DB 저장은 한 번에 하나씩 차례로 한다
 // 다른 탭에서 바꾼 내용을 덮어쓰지 않도록, 고치기 직전에 항상 다시 읽는다
 function load() {
+  if (where === 'db') return true; // DB는 바꿀 때마다 번호를 확인하므로 받아 둔 것을 쓴다
   const text = localStorage.getItem(STORE);
   if (text) state = { ...structuredClone(EMPTY), ...JSON.parse(text) };
   return !!text;
 }
 function save() { localStorage.setItem(STORE, JSON.stringify(state)); }
-async function init() { load(); }
+async function db(method, query = '', body) {
+  const fail = (code, why = '') => Object.assign(new Error('db ' + code), { db: true, code, why });
+  let res;
+  try {
+    res = await fetch('store.ashx' + query, { method, body, headers: { 'X-FriendPost': '1', ...(body && { 'Content-Type': 'application/json' }) }, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000) });
+  } catch { throw fail(0); }
+  if (!res.ok) throw fail(res.status, await res.json().then((x) => x.error, () => ''));
+  try { return await res.json(); } catch { throw fail(0); }
+}
+async function pull() {
+  const d = await db('GET');
+  state = d.data ? clean(d.data) : structuredClone(EMPTY);
+  rev = d.rev;
+}
+const queued = (job) => { const p = chain.then(job); chain = p.catch(() => {}); return p; };
+// 고친 내용을 저장한다. DB에서 그 사이 다른 브라우저가 먼저 바꿨으면 새로 받아 그 위에 다시 적용한다.
+function change(fn) {
+  if (where !== 'db') { load(); const r = fn(); save(); return r; }
+  return queued(async () => {
+    if (rev === null) await pull();
+    for (let tries = 0; ; tries++) {
+      const before = structuredClone(state);
+      try {
+        const r = fn();
+        rev = (await db('POST', '?rev=' + rev, JSON.stringify(state))).rev;
+        return r;
+      } catch (e) {
+        state = before;
+        if (e.code !== 409 || tries > 4) throw e;
+        await pull();
+      }
+    }
+  });
+}
+// 설치할 때 고른 저장 방식(json, mssql). JSON이면 로그인과 MSSQL을 쓰지 않는다. 알 수 없으면 오류를 내서, DB를 쓰던 화면이 옛 목록을 보여주지 않게 한다.
+let mode = '';
+async function setup() {
+  let res;
+  try { res = await fetch('setup.json', { cache: 'no-store', signal: AbortSignal.timeout(10000) }); } catch { throw Object.assign(new Error('setup'), { db: true, code: 0, why: '' }); }
+  if (!res.ok && res.status !== 404) throw Object.assign(new Error('setup'), { db: true, code: res.status, why: '' });
+  mode = res.ok && (await res.json().catch(() => ({}))).store === 'mssql' ? 'mssql' : 'json';
+  if (mode === 'json' && where === 'db') { // MSSQL에서 JSON으로 되돌린 브라우저. 나중에 다시 옮기면 새로 연결한다
+    where = 'browser';
+    rev = null;
+    localStorage.setItem(WHERE, where);
+    load();
+  }
+  return mode;
+}
+async function init() {
+  if (where !== 'db') load(); // 브라우저 저장은 설치 방식을 몰라도 바로 쓸 수 있다
+  try { await setup(); } catch (e) { if (where === 'db') throw e; }
+  if (where === 'db') await queued(pull); else load();
+}
+// 다른 브라우저에서 바꾼 내용이 있으면 받아 온다
+async function refresh() {
+  if (where !== 'db') return;
+  await queued(pull);
+}
+// DB의 목록을 쓰기 시작한다. DB가 비어 있으면 이 브라우저의 목록을 옮기고, 이미 있으면 choose(DB 목록)에게 물어본다.
+const use = (choose) => queued(async () => {
+  if (where === 'db') return true;
+  load();
+  const mine = structuredClone(state);
+  try {
+    await pull();
+    if (rev === 0) rev = (await db('POST', '?rev=0', JSON.stringify(state = mine))).rev;
+    else if (mine.neighbors.length && !choose(state, mine)) throw null;
+  } catch (e) { state = mine; rev = null; if (e) throw e; return false; }
+  where = 'db';
+  localStorage.setItem(WHERE, where);
+  return true;
+});
 
 // ---------- 네이버에서 받기 ----------
 // 브라우저는 네이버를 직접 읽을 수 없어(CORS) IIS가 아래 세 주소만 대신 받아 준다. 앱 폴더 기준 주소라 폴더 이름이나 도메인이 바뀌어도 된다. 이 PC의 쿠키는 보내지 않는다.
@@ -171,7 +248,9 @@ function pump() {
       if (id === state.myId && !value.failed) fillCounts(id); // 댓글 수는 내 글에만 필요하다
       load();
       const n = state.neighbors.find((x) => x.id === id);
-      if (n && value.name && n.name !== value.name) { n.name = value.name; save(); }
+      if (n && value.name && n.name !== value.name) {
+        Promise.resolve().then(() => change(() => { const x = state.neighbors.find((y) => y.id === id); if (x) x.name = value.name; })).catch(() => {}); // 이름은 다음에 다시 저장된다
+      }
       pump();
     });
   }
@@ -283,14 +362,37 @@ const ops = {
 return {
   init,
   state: () => { load(); return structuredClone(state); },
-  update(op, args) {
+  update: (op, args) => change(() => ops[op](args) || {}),
+  where: () => where,
+  use,
+  mode: () => mode,
+  setup,
+  me: () => db('GET', '?me'),
+  first: (info) => db('POST', '?first', JSON.stringify(info)), // 처음 만드는 계정은 시스템 관리자가 된다
+  accounts: (info) => (info ? db('POST', '?accounts', JSON.stringify(info)) : db('GET', '?accounts')),
+  login: (info) => db('POST', '?login', JSON.stringify(info)), // 비밀번호는 남기지 않고, 서버가 준 로그인 표시만 쿠키에 남는다
+  // 다른 기기(pc=false)에서 로그아웃하면 자기 브라우저에 있던 목록으로 돌아간다. 이 PC는 계속 같은 목록을 쓴다.
+  logout: (pc) => queued(async () => {
+    await db('POST', '?logout');
+    if (pc || where !== 'db') return;
+    rev = null;
+    where = 'browser';
+    localStorage.setItem(WHERE, where);
+    state = structuredClone(EMPTY);
     load();
-    const result = ops[op](args) || {};
-    save();
-    return result;
-  },
+  }),
+  dbConfig: () => db('GET', '?config'),
+  // 접속해 보고 되면 서버에 저장한다. 비밀번호는 브라우저에 남기지 않는다.
+  dbConnect: (info) => queued(async () => {
+    await db('POST', '?connect', JSON.stringify(info));
+    if (where !== 'db') return;
+    const mine = rev === null ? null : structuredClone(state);
+    await pull();
+    if (rev === 0 && mine) rev = (await db('POST', '?rev=0', JSON.stringify(state = mine))).rev; // 비어 있는 새 DB면 쓰던 목록을 옮긴다
+  }),
+  refresh,
   feed: readFeed,
   myPosts,
-  restore(raw) { state = clean(raw); save(); },
+  restore(raw) { const next = clean(raw); return change(() => { state = structuredClone(next); }); },
 };
 })();

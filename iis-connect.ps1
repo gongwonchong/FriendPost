@@ -1,7 +1,9 @@
 ﻿# IIS에 이웃 새 글을 설치하거나 이미 설치된 곳을 새 버전으로 바꿉니다. 되돌리기: -Remove
 # 필요한 것은 모두 앱 폴더 안(화면 파일 두 개와 web.config)에 두므로, 폴더 이름이나 도메인이 바뀌어도 그대로 동작합니다.
+# -ResetAccounts 는 로그인 계정을 모두 지웁니다(시스템 관리자 비밀번호를 잊었을 때, reset-accounts.bat). 이웃 목록은 그대로 둡니다.
+# 저장 방식(JSON, MSSQL)은 처음 설치할 때 한 번 묻고 앱 폴더의 setup.json에 남깁니다. -ChooseStore 는 다시 고릅니다(change-store.bat).
 # -TestRoot 는 IIS를 건드리지 않고 지정한 폴더를 사이트 폴더로 여겨 파일만 고쳐 보는 점검용입니다.
-param([switch]$Remove, [string]$TestRoot, [switch]$Elevated)
+param([switch]$Remove, [switch]$ResetAccounts, [switch]$ChooseStore, [ValidateSet('', 'json', 'mssql')][string]$Store = '', [string]$TestRoot, [switch]$Elevated)
 $ErrorActionPreference = 'Stop'
 $RulePrefix = 'NeighborFeed-'
 $DefaultFolder = 'FriendPost'
@@ -72,18 +74,48 @@ function Install-App([string]$Dir) {
   if ((Test-Path -LiteralPath $page) -and -not (Test-App $Dir)) { throw "이 앱의 것이 아닌 파일이 있습니다: $page" }
   New-Item -ItemType Directory -Force -Path $Dir | Out-Null
   if ((Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\') -ne $Source) {
-    foreach ($name in 'index.html', 'data.js') {
+    # 저장 방식. JSON이면 서버 코드(store.ashx)를 아예 두지 않아 로그인과 계정 기능이 없다
+    $mode = Get-StoreMode $Dir
+    if ($ChooseStore -or -not $mode) { $mode = if ($Store) { $Store } else { 'json' } }
+    foreach ($name in 'setup.json', 'store.ashx', 'data.js', 'index.html') {
       $to = Join-Path $Dir $name
       Save-Undo $to
-      Copy-Item -LiteralPath (Join-Path $Source $name) $to -Force
+      if ($name -eq 'setup.json') { [IO.File]::WriteAllText($to, "{`"store`":`"$mode`"}") }
+      elseif ($name -ne 'store.ashx' -or $mode -eq 'mssql') { Copy-Item -LiteralPath (Join-Path $Source $name) $to -Force }
+      elseif (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to }
     }
   }
   Add-Rules (Join-Path $Dir 'web.config')
 }
+function Get-StoreMode([string]$Dir) {
+  $f = Join-Path $Dir 'setup.json'
+  if ((Test-Path -LiteralPath $f) -and [IO.File]::ReadAllText($f) -match '"store"\s*:\s*"(json|mssql)"') { $Matches[1] } else { '' }
+}
+function Read-StoreMode {
+  Write-Host ''
+  Write-Host '이웃 목록을 저장할 방식을 골라 주세요.' -ForegroundColor Cyan
+  Write-Host '  1. JSON  - 이 기기의 브라우저에만 저장되어 다른 기기에서는 볼 수 없습니다. 로그인이 필요 없습니다.'
+  Write-Host '  2. MSSQL - 데이터베이스에 저장되어 다른 기기에서도 로그인하면 같은 목록을 볼 수 있습니다.'
+  Write-Host '             ASP.NET 4.8과 SQL Server가 필요하고, 처음 만드는 계정이 시스템 관리자가 됩니다.'
+  Write-Host 'MSSQL을 쓰다가 JSON으로 바꾸면 DB의 목록은 자동으로 옮겨지지 않습니다. 먼저 설정에서 백업을 저장해 두세요.'
+  while ($true) { switch ((Read-Host '1 또는 2').Trim()) { '1' { return 'json' } '2' { return 'mssql' } } }
+}
 function Uninstall-App([string]$Dir) {
   Remove-Rules (Join-Path $Dir 'web.config') $true
   if ((Resolve-Path -LiteralPath $Dir).ProviderPath.TrimEnd('\') -eq $Source) { return }
-  foreach ($name in 'index.html', 'data.js') { $f = Join-Path $Dir $name; Save-Undo $f; Remove-Item -LiteralPath $f }
+  foreach ($name in 'index.html', 'data.js', 'setup.json', 'store.ashx', 'App_Data\friendpost-db.dat', 'App_Data\friendpost-accounts.json') { $f = Join-Path $Dir $name; if (Test-Path -LiteralPath $f) { Save-Undo $f; Remove-Item -LiteralPath $f } }
+  $data = Join-Path $Dir 'App_Data'
+  if ((Test-Path -LiteralPath $data) -and -not (Get-ChildItem -LiteralPath $data -Force)) { Remove-Item -LiteralPath $data }
+}
+
+# MSSQL 접속 정보를 둘 폴더. 암호화된 비밀번호가 들어가므로 이 앱을 실행하는 IIS 계정과 관리자만 볼 수 있게 한다.
+function Protect-DataFolder([string]$Dir, [string]$Pool) {
+  $data = Join-Path $Dir 'App_Data'
+  New-Item -ItemType Directory -Force -Path $data | Out-Null
+  $p = (Get-Item "IIS:\AppPools\$Pool").processModel
+  $who = switch ("$($p.identityType)") { 'ApplicationPoolIdentity' { "IIS APPPOOL\$Pool" } 'NetworkService' { '*S-1-5-20' } 'LocalService' { '*S-1-5-19' } 'LocalSystem' { '*S-1-5-18' } default { $p.userName } }
+  & icacls.exe $data /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "${who}:(OI)(CI)M" /Q | Out-Null
+  if ($LASTEXITCODE -ne 0) { Write-Host "MSSQL 접속 정보를 둘 폴더를 준비하지 못했습니다. 브라우저 저장은 그대로 됩니다: $data" -ForegroundColor Yellow }
 }
 
 # ---------- 설치된 곳 찾기 ----------
@@ -101,7 +133,7 @@ function Find-App($Places) {
     foreach ($d in $dirs) {
       if ($seen[$d.Dir] -or -not (Test-App $d.Dir)) { continue }
       $seen[$d.Dir] = $true
-      [pscustomobject]@{ Dir = $d.Dir; Path = $d.Path; Site = $p.Site }
+      [pscustomobject]@{ Dir = $d.Dir; Path = $d.Path; Site = $p.Site; Pool = $p.Pool }
     }
   }
 }
@@ -179,14 +211,20 @@ if ($TestRoot) {
 
 # 관리자 창은 다른 계정일 수 있으므로, 권한을 올리기 전에 지금 사용자에게 등록한다
 if (-not $Elevated) {
-  try { Set-UpdateLink 'friendpost-update' (Join-Path $PSScriptRoot 'update.bat') $Remove.IsPresent }
-  catch { Write-Host "업데이트 버튼을 등록하지 못했습니다: $($_.Exception.Message)" -ForegroundColor Yellow }
+  try {
+    Set-UpdateLink 'friendpost-update' (Join-Path $PSScriptRoot 'update.bat') $Remove.IsPresent
+    Set-UpdateLink 'friendpost-mssql' (Join-Path $PSScriptRoot 'move-to-mssql.bat') $Remove.IsPresent
+  }
+  catch { Write-Host "업데이트와 MSSQL로 옮기기 버튼을 등록하지 못했습니다: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
   $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Elevated"
   if ($Remove) { $argLine += ' -Remove' }
+  if ($ResetAccounts) { $argLine += ' -ResetAccounts' }
+  if ($ChooseStore) { $argLine += ' -ChooseStore' }
+  if ($Store) { $argLine += " -Store $Store" }
   Start-Process powershell.exe -Verb RunAs -ArgumentList $argLine
   return
 }
@@ -195,15 +233,15 @@ try {
   Import-Module WebAdministration
   $sites = @(Get-Website | Where-Object { $_.State -eq 'Started' })
   $places = foreach ($s in $sites) {
-    [pscustomobject]@{ Dir = [Environment]::ExpandEnvironmentVariables($s.physicalPath); Path = '/'; Site = $s }
     foreach ($v in @(Get-WebApplication -Site $s.Name) + @(Get-WebVirtualDirectory -Site $s.Name -Application '/')) {
-      if ($v -and $v.PhysicalPath) { [pscustomobject]@{ Dir = [Environment]::ExpandEnvironmentVariables($v.PhysicalPath); Path = '/' + $v.path.Trim('/') + '/'; Site = $s } }
+      if ($v -and $v.PhysicalPath) { [pscustomobject]@{ Dir = [Environment]::ExpandEnvironmentVariables($v.PhysicalPath); Path = '/' + $v.path.Trim('/') + '/'; Site = $s; Pool = $(if ($v.applicationPool) { $v.applicationPool } else { $s.applicationPool }) } }
     }
+    [pscustomobject]@{ Dir = [Environment]::ExpandEnvironmentVariables($s.physicalPath); Path = '/'; Site = $s; Pool = $s.applicationPool }
   }
   $http = @($sites | Where-Object { Get-Address $_ })
   $site = @($http | Where-Object { $_.bindings.Collection | Where-Object { $_.protocol -eq 'http' -and $_.bindingInformation -match ':80:(localhost)?$' } }) + $http | Select-Object -First 1
   if (-not $site) { throw '실행 중인 IIS 사이트를 찾지 못했습니다.' }
-  $default = [pscustomobject]@{ Dir = (Join-Path ([Environment]::ExpandEnvironmentVariables($site.physicalPath)) $DefaultFolder); Path = "/$DefaultFolder/"; Site = $site }
+  $default = [pscustomobject]@{ Dir = (Join-Path ([Environment]::ExpandEnvironmentVariables($site.physicalPath)) $DefaultFolder); Path = "/$DefaultFolder/"; Site = $site; Pool = $site.applicationPool }
 
   $proxy = @{ PSPath = 'MACHINE/WEBROOT/APPHOST'; Filter = 'system.webServer/proxy'; Name = 'enabled' }
   $flag = Join-Path $PSScriptRoot '.iis-proxy-enabled-by-app'
@@ -225,7 +263,22 @@ try {
       if (Test-Path -LiteralPath $dataFile) { $my = (Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 | ConvertFrom-Json).myId; if ($my) { $blogId = $my } }
       if (-not $blogId) { $blogId = Read-Host '확인에 쓸 네이버 블로그 아이디(내 블로그)를 적어 주세요' }
       if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $true; Set-Content -LiteralPath $flag '1' }
+      if (-not $Store) {
+        $found = @(Find-App $places)
+        if ($ChooseStore -or -not $found -or ($found | Where-Object { -not (Get-StoreMode $_.Dir) })) { $Store = Read-StoreMode }
+      }
       $apps = @(Update-Files $places $default $false)
+      $sql = @($apps | Where-Object { (Get-StoreMode $_.Dir) -eq 'mssql' })
+      foreach ($a in $sql) { Protect-DataFolder $a.Dir $a.Pool }
+      if ($ResetAccounts -and -not $sql) { Write-Host 'JSON으로 설치되어 있어 지울 계정이 없습니다.' }
+      elseif ($ResetAccounts -and (Read-Host '로그인 계정을 모두 지웁니다. 계속하려면 지우기 라고 적으세요') -eq '지우기') {
+        foreach ($a in $apps) { $f = Join-Path $a.Dir 'App_Data\friendpost-accounts.json'; if (Test-Path -LiteralPath $f) { Save-Undo $f; Remove-Item -LiteralPath $f } }
+        Write-Host '계정을 모두 지웠습니다. 이 PC에서 설정 창을 열어 시스템 관리자 계정을 새로 만드세요.'
+      }
+      if ($sql -and (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\InetStp\Components' -ErrorAction SilentlyContinue).ASPNET45 -ne 1) {
+        Write-Host 'IIS의 ASP.NET 4.8 기능이 꺼져 있어 로그인과 MSSQL 저장은 아직 쓸 수 없습니다.' -ForegroundColor Yellow
+        Write-Host '  Windows 기능 켜기/끄기 -> 인터넷 정보 서비스 -> World Wide Web 서비스 -> 응용 프로그램 개발 기능 -> ASP.NET 4.8'
+      }
       Start-Sleep -Seconds 1
       # 실제로 열리는지 확인하고, 하나라도 안 되면 아래에서 원래대로 되돌린다
       foreach ($a in $apps) {

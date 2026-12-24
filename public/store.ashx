@@ -1,0 +1,327 @@
+﻿<%@ WebHandler Language="C#" Class="FriendPostStore" %>
+<%@ Assembly Name="System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" %>
+// 로그인과 계정 관리, MSSQL 저장(선택 기능)을 맡는다.
+// 접속 정보: 이 PC에서 시스템 관리자로 로그인했을 때만   목록: 이 PC이거나 로그인한 기기   계정 관리: 시스템 관리자만
+// GET ?me            {"pc":이 PC인지,"user":로그인한 아이디,"admin":시스템 관리자인지,"account":계정이 하나라도 있는지}
+// POST ?first        계정이 하나도 없을 때 이 PC에서 처음 만드는 계정. 시스템 관리자가 된다
+// POST ?login, ?logout
+// GET, POST ?accounts  계정 목록 / {"action":"add"|"password"|"remove","user","password"}
+// GET ?config        접속 정보(비밀번호 제외)
+// POST ?connect      설정 창에서 입력한 주소·아이디·비밀번호로 접속해 보고, 되면 App_Data에 암호화해 둔다
+// GET                {"rev":번호,"data":목록 또는 null}
+// POST ?rev=읽은번호  그 사이 다른 곳에서 바꾸지 않았을 때만 저장한다(아니면 409)
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Data.SqlClient;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Web;
+using System.Web.Script.Serialization;
+
+public class FriendPostStore : IHttpHandler
+{
+    static readonly byte[] Purpose = Encoding.UTF8.GetBytes("FriendPost MSSQL");
+    static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 256 * 1024 };
+
+    public bool IsReusable { get { return true; } }
+
+    public void ProcessRequest(HttpContext context)
+    {
+        HttpRequest req = context.Request;
+        HttpResponse res = context.Response;
+        res.TrySkipIisCustomErrors = true;
+        res.Cache.SetCacheability(HttpCacheability.NoCache);
+        res.Cache.SetNoStore();
+        // 다른 웹사이트는 이 머리글을 붙일 수 없다(CORS)
+        if (req.Headers["X-FriendPost"] != "1") { Fail(res, 403, "header"); return; }
+        string file = context.Server.MapPath("App_Data/friendpost-db.dat");
+        string ask = req.Url.Query.TrimStart('?');
+        string accounts = context.Server.MapPath("App_Data/friendpost-accounts.json");
+        try
+        {
+            bool pc = FromThisPc(req), post = req.HttpMethod == "POST";
+            if (post && ask == "logout") { SetCookie(req, res, "", DateTime.UtcNow.AddDays(-1)); Send(res, 200, "{\"ok\":true}"); return; }
+            if (post && ask == "login") { Login(req, res, accounts, Body(req)); return; }
+            if (post && ask == "first") { if (pc) First(req, res, accounts, Body(req)); else Fail(res, 403, "remote"); return; }
+            List<Account> all = LoadAccounts(accounts);
+            Account me = Current(req, all);
+            if (!post && ask == "me")
+            {
+                Send(res, 200, Json.Serialize(new Dictionary<string, object> { { "pc", pc }, { "user", me == null ? "" : me.User }, { "admin", me != null && me.Admin }, { "account", all.Count > 0 } }));
+                return;
+            }
+            bool setup = ask == "config" || ask == "connect", manage = ask == "accounts";
+            if (setup && !pc) { Fail(res, 403, "remote"); return; }
+            if (me == null && (setup || manage || !pc)) { Fail(res, 403, all.Count == 0 ? "noaccount" : "signin"); return; }
+            if ((setup || manage) && !me.Admin) { Fail(res, 403, "admin"); return; }
+            if (manage) { if (post) Manage(req, res, accounts, me, Body(req)); else Send(res, 200, List(all)); return; }
+            if (req.HttpMethod == "GET" && ask == "config") Config(res, file);
+            else if (req.HttpMethod == "POST" && ask == "connect") Connect(res, file, Body(req));
+            else if (req.HttpMethod == "GET") Read(res, file);
+            else if (req.HttpMethod == "POST") Write(res, file, req.QueryString["rev"], Body(req));
+            else Fail(res, 405, "method");
+        }
+        catch (SqlException e) { Fail(res, 503, Why(e)); }
+        catch (FileNotFoundException) { Fail(res, 404, "setup"); }
+        catch (DirectoryNotFoundException) { Fail(res, 404, "setup"); }
+        catch (CryptographicException) { Fail(res, 404, "setup"); } // 다른 PC에서 옮겨 온 파일은 풀 수 없으므로 다시 입력받는다
+        catch (UnauthorizedAccessException) { Fail(res, 500, "write"); }
+        catch (Exception) { Fail(res, 500, "error"); } // 자세한 내용은 화면으로 내보내지 않는다
+    }
+
+    static void Config(HttpResponse res, string file)
+    {
+        if (!File.Exists(file)) { Send(res, 200, "{\"ready\":false}"); return; }
+        SqlConnectionStringBuilder b = new SqlConnectionStringBuilder(Load(file));
+        Send(res, 200, Json.Serialize(new Dictionary<string, object> { { "ready", true }, { "server", b.DataSource }, { "database", b.InitialCatalog }, { "user", b.UserID } }));
+    }
+
+    static void Connect(HttpResponse res, string file, string body)
+    {
+        Dictionary<string, object> d;
+        try { d = Json.Deserialize<Dictionary<string, object>>(body); } catch (Exception) { d = null; }
+        string server = Text(d, "server"), database = Text(d, "database"), user = Text(d, "user"), password = Text(d, "password");
+        if (server == "" || database == "" || user == "" || password == "" || server.Length > 200 || database.Length > 100) { Fail(res, 400, "empty"); return; }
+        SqlConnectionStringBuilder b = new SqlConnectionStringBuilder();
+        b.DataSource = server;
+        b.InitialCatalog = database;
+        b.UserID = user;
+        b.Password = password;
+        b.ConnectTimeout = 8;
+        b.Encrypt = true; // 직접 만든 인증서를 쓰는 SQL Server가 많아 인증서 확인은 하지 않는다
+        b.TrustServerCertificate = true;
+        b.ApplicationName = "FriendPost";
+        try { Prepare(b.ConnectionString); }
+        catch (SqlException e)
+        {
+            if (e.Number != 4060) throw; // 4060: 그 이름의 데이터베이스가 없거나 열 수 없다
+            SqlConnectionStringBuilder m = new SqlConnectionStringBuilder(b.ConnectionString) { InitialCatalog = "master" };
+            using (SqlConnection db = new SqlConnection(m.ConnectionString))
+            using (SqlCommand cmd = db.CreateCommand())
+            {
+                db.Open();
+                cmd.CommandText = "IF DB_ID(@name) IS NULL BEGIN DECLARE @sql nvarchar(400) = N'CREATE DATABASE ' + QUOTENAME(@name); EXEC (@sql) END";
+                cmd.Parameters.Add("@name", SqlDbType.NVarChar, 128).Value = database;
+                cmd.ExecuteNonQuery();
+            }
+            SqlConnection.ClearAllPools();
+            Prepare(b.ConnectionString);
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllBytes(file, ProtectedData.Protect(Encoding.UTF8.GetBytes(b.ConnectionString), Purpose, DataProtectionScope.LocalMachine));
+        }
+        catch (UnauthorizedAccessException) { Fail(res, 500, "write"); return; }
+        Send(res, 200, "{\"ok\":true}");
+    }
+
+    // 표가 없으면 만든다. 이미 있으면 내용은 건드리지 않는다.
+    static void Prepare(string connection)
+    {
+        using (SqlConnection db = new SqlConnection(connection))
+        using (SqlCommand cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "IF OBJECT_ID(N'dbo.FriendPostState') IS NULL CREATE TABLE dbo.FriendPostState (Id int NOT NULL PRIMARY KEY CHECK (Id = 1), Rev int NOT NULL, Data nvarchar(max) NULL CHECK (ISJSON(Data) = 1), SavedAt datetime2(0) NULL);"
+                + " IF NOT EXISTS (SELECT 1 FROM dbo.FriendPostState) INSERT dbo.FriendPostState (Id, Rev) VALUES (1, 0)";
+            db.Open();
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    static void Read(HttpResponse res, string file)
+    {
+        using (SqlConnection db = new SqlConnection(Load(file)))
+        using (SqlCommand cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT Rev, Data FROM dbo.FriendPostState WHERE Id = 1";
+            db.Open();
+            using (SqlDataReader row = cmd.ExecuteReader())
+            {
+                if (!row.Read()) { Fail(res, 404, "setup"); return; }
+                Send(res, 200, "{\"rev\":" + row.GetInt32(0) + ",\"data\":" + (row.IsDBNull(1) ? "null" : row.GetString(1)) + "}");
+            }
+        }
+    }
+
+    static void Write(HttpResponse res, string file, string revText, string data)
+    {
+        int rev;
+        if (!int.TryParse(revText, out rev) || !data.StartsWith("{")) { Fail(res, 400, "bad"); return; }
+        using (SqlConnection db = new SqlConnection(Load(file)))
+        using (SqlCommand cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "UPDATE dbo.FriendPostState SET Rev = Rev + 1, Data = @data, SavedAt = SYSUTCDATETIME() OUTPUT inserted.Rev WHERE Id = 1 AND Rev = @rev";
+            cmd.Parameters.Add("@data", SqlDbType.NVarChar, -1).Value = data;
+            cmd.Parameters.Add("@rev", SqlDbType.Int).Value = rev;
+            db.Open();
+            object saved = cmd.ExecuteScalar();
+            if (saved == null) Fail(res, 409, "changed");
+            else Send(res, 200, "{\"rev\":" + saved + "}");
+        }
+    }
+
+    // ---------- 계정 ----------
+    // 비밀번호는 되돌릴 수 없게 바꾼 값만 남긴다
+    public class Account { public string User { get; set; } public bool Admin { get; set; } public string Salt { get; set; } public string Hash { get; set; } }
+    const int MaxFails = 10, Days = 90, MaxAccounts = 50;
+    const string CookieName = "friendpost-login";
+    static readonly object Gate = new object();
+    static int fails;
+    static DateTime failsSince;
+
+    static List<Account> LoadAccounts(string file) { lock (Gate) return File.Exists(file) ? Json.Deserialize<List<Account>>(File.ReadAllText(file, Encoding.UTF8)) : new List<Account>(); }
+    static void SaveAccounts(string file, List<Account> all)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file));
+        File.WriteAllText(file + ".new", Json.Serialize(all), new UTF8Encoding(false));
+        if (File.Exists(file)) File.Replace(file + ".new", file, null); else File.Move(file + ".new", file); // 쓰다가 끊겨도 원래 파일이 남는다
+    }
+    static Account Find(List<Account> all, string user) { return all.Find(x => string.Equals(x.User, user, StringComparison.OrdinalIgnoreCase)); }
+    static string HashOf(string password, string salt) { using (Rfc2898DeriveBytes d = new Rfc2898DeriveBytes(password, Convert.FromBase64String(salt), 50000)) return Convert.ToBase64String(d.GetBytes(32)); }
+    static void SetPassword(Account a, string password)
+    {
+        byte[] salt = new byte[16];
+        using (RandomNumberGenerator r = RandomNumberGenerator.Create()) r.GetBytes(salt);
+        a.Salt = Convert.ToBase64String(salt);
+        a.Hash = HashOf(password, a.Salt);
+    }
+    static bool Same(string a, string b) { int diff = a.Length ^ b.Length; for (int i = 0; i < a.Length && i < b.Length; i++) diff |= a[i] ^ b[i]; return diff == 0; }
+    static bool GoodUser(string user) { return user.Length > 0 && user.Length <= 50; }
+    static bool GoodPassword(string password) { return password.Length >= 8 && password.Length <= 100; }
+    static Dictionary<string, object> Parse(string body) { try { return Json.Deserialize<Dictionary<string, object>>(body); } catch (Exception) { return null; } }
+    static string List(List<Account> all) { return Json.Serialize(all.ConvertAll(x => new Dictionary<string, object> { { "user", x.User }, { "admin", x.Admin } })); }
+
+    static void First(HttpRequest req, HttpResponse res, string file, string body)
+    {
+        Dictionary<string, object> d = Parse(body);
+        string user = Text(d, "user"), password = Text(d, "password");
+        if (!GoodUser(user) || !GoodPassword(password)) { Fail(res, 400, "short"); return; }
+        Account a = new Account { User = user, Admin = true };
+        SetPassword(a, password);
+        lock (Gate)
+        {
+            if (LoadAccounts(file).Count > 0) { Fail(res, 403, "signin"); return; }
+            SaveAccounts(file, new List<Account> { a });
+        }
+        SignIn(req, res, a);
+    }
+
+    static void Manage(HttpRequest req, HttpResponse res, string file, Account me, string body)
+    {
+        Dictionary<string, object> d = Parse(body);
+        string action = Text(d, "action"), user = Text(d, "user"), password = Text(d, "password");
+        lock (Gate)
+        {
+            List<Account> all = LoadAccounts(file);
+            Account a = Find(all, user);
+            if (action == "add")
+            {
+                if (!GoodUser(user) || !GoodPassword(password)) { Fail(res, 400, "short"); return; }
+                if (a != null) { Fail(res, 400, "exists"); return; }
+                if (all.Count >= MaxAccounts) { Fail(res, 400, "many"); return; }
+                a = new Account { User = user };
+                SetPassword(a, password);
+                all.Add(a);
+            }
+            else if (a == null) { Fail(res, 400, "nouser"); return; }
+            else if (action == "password")
+            {
+                if (!GoodPassword(password)) { Fail(res, 400, "short"); return; }
+                SetPassword(a, password); // 이 계정으로 로그인한 기기는 모두 풀린다
+            }
+            else if (action == "remove")
+            {
+                if (a.Admin) { Fail(res, 400, "keepadmin"); return; }
+                all.Remove(a);
+            }
+            else { Fail(res, 400, "bad"); return; }
+            SaveAccounts(file, all);
+            if (action == "password" && a.User == me.User) AddLogin(req, res, a); // 내 비밀번호를 바꾼 이 기기는 로그인을 유지한다
+            Send(res, 200, List(all));
+        }
+    }
+
+    // 10분 안에 10번 틀리면 새 로그인을 잠시 막는다. 이미 로그인한 기기는 그대로 쓴다.
+    static void Login(HttpRequest req, HttpResponse res, string file, string body)
+    {
+        Dictionary<string, object> d = Parse(body);
+        string user = Text(d, "user"), password = Text(d, "password");
+        Account a;
+        lock (Gate)
+        {
+            List<Account> all = LoadAccounts(file);
+            if (all.Count == 0) { Fail(res, 403, "noaccount"); return; }
+            if (DateTime.UtcNow - failsSince > TimeSpan.FromMinutes(10)) fails = 0;
+            if (fails >= MaxFails) { Fail(res, 403, "locked"); return; }
+            a = Find(all, user);
+            Account check = a ?? all[0]; // 없는 아이디도 같은 시간이 걸리게 한다
+            if (password.Length > 100 || !Same(HashOf(password, check.Salt), check.Hash) || a == null)
+            {
+                if (fails++ == 0) failsSince = DateTime.UtcNow;
+                Fail(res, 403, "wrong");
+                return;
+            }
+        }
+        SignIn(req, res, a);
+    }
+
+    // 로그인 표시는 그 계정의 비밀번호 값으로 서명하므로, 비밀번호를 바꾸거나 계정을 지우면 바로 풀린다
+    static string Sign(Account a, long until) { using (HMACSHA256 h = new HMACSHA256(Encoding.ASCII.GetBytes(a.Salt + a.Hash))) return HttpServerUtility.UrlTokenEncode(h.ComputeHash(Encoding.UTF8.GetBytes(until + " " + a.User))); }
+    static void SignIn(HttpRequest req, HttpResponse res, Account a) { AddLogin(req, res, a); Send(res, 200, "{\"ok\":true}"); }
+    static void AddLogin(HttpRequest req, HttpResponse res, Account a)
+    {
+        DateTime until = DateTime.UtcNow.AddDays(Days);
+        SetCookie(req, res, HttpServerUtility.UrlTokenEncode(Encoding.UTF8.GetBytes(a.User)) + "." + until.Ticks + "." + Sign(a, until.Ticks), until);
+    }
+    static Account Current(HttpRequest req, List<Account> all)
+    {
+        HttpCookie cookie = req.Cookies[CookieName];
+        string[] part = (cookie == null ? "" : cookie.Value ?? "").Split('.');
+        long until;
+        if (part.Length != 3 || !long.TryParse(part[1], out until) || until < DateTime.UtcNow.Ticks) return null;
+        byte[] name;
+        try { name = HttpServerUtility.UrlTokenDecode(part[0]); } catch (FormatException) { return null; }
+        Account a = name == null ? null : Find(all, Encoding.UTF8.GetString(name));
+        return a != null && Same(part[2], Sign(a, until)) ? a : null;
+    }
+    static void SetCookie(HttpRequest req, HttpResponse res, string value, DateTime until)
+    {
+        string path = req.Path.Substring(0, req.Path.LastIndexOf('/') + 1);
+        bool secure = req.IsSecureConnection || req.Headers["X-Forwarded-Proto"] == "https";
+        res.AppendHeader("Set-Cookie", CookieName + "=" + value + "; Path=" + Uri.EscapeUriString(path) + "; Expires=" + until.ToString("r") + "; HttpOnly; SameSite=Strict" + (secure ? "; Secure" : ""));
+    }
+
+    static string Load(string file) { return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(file), Purpose, DataProtectionScope.LocalMachine)); }
+    static string Text(Dictionary<string, object> d, string key) { object v; return d != null && d.TryGetValue(key, out v) && v is string ? (key == "password" ? (string)v : ((string)v).Trim()) : ""; }
+    static string Body(HttpRequest req) { using (StreamReader r = new StreamReader(req.InputStream, new UTF8Encoding(false))) return r.ReadToEnd(); }
+
+    static string Why(SqlException e)
+    {
+        switch (e.Number)
+        {
+            case 18456: case 18452: case 18486: case 18487: case 18488: return "login";
+            case 4060: case 916: case 262: case 229: case 2760: return "permission";
+            default: return "server";
+        }
+    }
+
+    // 터널이나 프록시를 거친 외부 접속도 이 PC에서 온 것처럼 보이므로, 거쳐 온 표시가 있으면 막는다
+    static bool FromThisPc(HttpRequest req)
+    {
+        foreach (string name in new[] { "X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "X-Real-IP", "CF-Connecting-IP", "Via" })
+            if (req.Headers[name] != null) return false;
+        return req.IsLocal;
+    }
+
+    static void Fail(HttpResponse res, int code, string why) { Send(res, code, "{\"error\":\"" + why + "\"}"); }
+    static void Send(HttpResponse res, int code, string json)
+    {
+        res.Clear();
+        res.StatusCode = code;
+        res.ContentType = "application/json; charset=utf-8";
+        res.Write(json);
+    }
+}
