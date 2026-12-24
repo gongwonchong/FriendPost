@@ -96,7 +96,7 @@ function Get-SourceVersion {
   if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')) -and (Get-Command git)) {
     # 관리자 창이 다른 계정이어도 이 폴더의 기록은 읽을 수 있게 한다
     $git = @('-c', "safe.directory=$($PSScriptRoot -replace '\\', '/')", '-C', $PSScriptRoot)
-    if ("$(& git @git log -1 '--format=%H %cs' 2>$null)" -match '^([0-9a-f]{40}) (\S+)$') {
+    if ("$(& git @git log -1 '--date=format-local:%Y-%m-%d %H:%M' '--format=%H %cd' 2>$null)" -match '^([0-9a-f]{40}) (.+)$') {
       $v.commit = $Matches[1]; $v.date = $Matches[2]
       $v.changed = [bool](& git @git status --porcelain --untracked-files=no -- public 2>$null)
     }
@@ -107,7 +107,7 @@ function Write-Version($Apps) {
   $version = Get-SourceVersion
   $json = $version | ConvertTo-Json -Compress
   foreach ($a in $Apps) { $f = Join-Path $a.Dir 'version.json'; Save-Undo $f; [IO.File]::WriteAllText($f, $json) }
-  if ($version.commit) { return $version.commit.Substring(0, 7) }
+  if ($version.commit) { return "$($version.commit.Substring(0, 7)) ($($version.date))" }
 }
 
 # MSSQL 접속 정보를 둘 폴더. 암호화된 비밀번호가 들어가므로 이 앱을 실행하는 IIS 계정과 관리자만 볼 수 있게 한다.

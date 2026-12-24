@@ -201,7 +201,7 @@ dialog.page[open] { display: flex; flex-direction: column; }
 .backup .themes, #dbForm, #keyForm, #jsonBox { width: 100%; }
 button.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
 button.danger:hover:not(:disabled) { background: #8f1d17; }
-#rsInfo { white-space: pre-line; }
+#rsInfo, #upVer { white-space: pre-line; }
 #rsErr { color: var(--warn); }
 #jsonBox:not([hidden]) { display: grid; gap: 6px; justify-items: start; }
 #dbForm:not([hidden]), #keyForm:not([hidden]) { display: grid; gap: 8px; }
@@ -902,7 +902,7 @@ $('themes').onchange = (e) => { localStorage.setItem('theme', e.target.value); a
 const appliedVersion = () => fetch('version.json', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 async function showVersion() {
   const v = await appliedVersion();
-  $('upVer').textContent = v?.commit ? `적용된 버전: ${v.commit.slice(0, 7)} (${v.date})${v.changed ? ', 커밋하지 않은 수정 포함' : ''}` : '적용된 버전: 기록 없음';
+  $('upVer').textContent = v?.commit ? `적용된 버전: ${v.commit.slice(0, 7)}\n코드 날짜: ${v.date}${v.changed ? '\n커밋하지 않은 수정 포함' : ''}` : '적용된 버전: 기록 없음';
   return v;
 }
 $('upRun').onclick = async () => {
@@ -916,7 +916,7 @@ $('upRun').onclick = async () => {
   for (const end = Date.now() + 90000; Date.now() < end;) {
     await new Promise((r) => setTimeout(r, 2000));
     const now = await appliedVersion(); // 반영하는 동안 IIS가 잠깐 응답하지 않을 수 있다
-    if (now && now.at !== before?.at) { sessionStorage.setItem('friendpost-patched', now.commit ? now.commit.slice(0, 7) : '새'); return location.reload(); }
+    if (now && now.at !== before?.at) { sessionStorage.setItem('friendpost-patched', now.commit ? `${now.commit.slice(0, 7)} (${now.date})` : '새'); return location.reload(); }
   }
   info.textContent = '적용된 버전이 바뀌지 않았어요. 검은 창이 저절로 닫혔다면 이미 최신이고, 열려 있다면 거기에 멈춘 이유가 있습니다. 창이 뜨지 않았다면 update.bat을 직접 실행해 주세요.';
   $('upRun').disabled = false;

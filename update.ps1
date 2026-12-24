@@ -1,6 +1,7 @@
 ﻿# GitHub(origin)에서 최신 소스를 받고, IIS에 적용된 버전이 이 폴더의 버전과 다르면 iis-connect.bat을 실행합니다. 설정 창의 업데이트 버튼이 이 파일을 엽니다.
 # 고치던 파일이 있거나 기록이 갈라졌으면 아무것도 덮어쓰지 않고 멈춥니다.
 $ErrorActionPreference = 'Stop'
+$When = '--date=format-local:%Y-%m-%d %H:%M' # 커밋한 날짜와 시간을 이 PC의 시간대로 보여준다
 $env:GIT_TERMINAL_PROMPT = '0'
 # IIS에 적용된 것이 이 폴더와 다르면 그 이유를, 같으면 빈 값을 돌려준다. 기록뿐 아니라 파일 내용까지 비교한다.
 function Get-Difference([string]$Dir, [string]$Head) {
@@ -9,9 +10,16 @@ function Get-Difference([string]$Dir, [string]$Head) {
   $was = $null
   if (Test-Path -LiteralPath $file) { try { $was = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json } catch { } }
   if (-not $was -or -not $was.commit) { return '적용된 버전의 기록이 없습니다.' }
-  Write-Host "  적용된 버전: $($was.commit.Substring(0, 7)) ($($was.date))"
+  $known = @(git rev-list $Head) -contains $was.commit
+  Write-Host "  적용된 버전: $($was.commit.Substring(0, 7)) ($(if ($known) { git log -1 $When --format=%cd $was.commit } else { $was.date }))"
   if ($was.commit -ne $Head) {
-    if (@(git rev-list $Head) -contains $was.commit) { Write-Host '  바뀐 내용:'; git --no-pager log '--format=    %h %s' "$($was.commit)..$Head" | Out-Host }
+    if ($known) {
+      Write-Host '  바뀐 내용:'
+      $old = [Console]::OutputEncoding
+      [Console]::OutputEncoding = [Text.Encoding]::UTF8 # git은 한글을 UTF-8로 내보낸다
+      try { $log = @(git --no-pager log $When '--format=    %h (%cd) %s' "$($was.commit)..$Head") } finally { [Console]::OutputEncoding = $old }
+      $log | ForEach-Object { Write-Host $_ }
+    }
     return '적용된 버전이 최신 버전과 다릅니다.'
   }
   $public = Join-Path $PSScriptRoot 'public'
@@ -40,7 +48,7 @@ try {
   }
   $head = git rev-parse HEAD
   if ($head -ne $before) { Write-Host 'GitHub에서 새 소스를 받았습니다.' }
-  Write-Host "최신 버전: $($head.Substring(0, 7)) ($(git log -1 --format=%cs))"
+  Write-Host "최신 버전: $($head.Substring(0, 7)) ($(git log -1 $When --format=%cd))"
   $record = Join-Path $PSScriptRoot '.iis-applied'
   $dirs = @(if (Test-Path -LiteralPath $record) { Get-Content -LiteralPath $record -Encoding UTF8 | Where-Object { $_ } })
   $needed = -not $dirs
