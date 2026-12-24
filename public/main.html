@@ -158,6 +158,15 @@ dialog.page[open] { display: flex; flex-direction: column; }
   .app.open .view { display: flex; }
   #back { display: block; white-space: nowrap; }
 }
+/* 네이버 탭으로 읽기: 글은 옆 탭에 있으므로 목록을 넓게 쓰고, 고른 글의 버튼만 아래에 둔다 */
+.app.tab { grid-template: 56px minmax(0, 1fr) auto / minmax(0, 1fr) 160px; }
+.app.tab .title { grid-column: 1; }
+.app.tab .title h1 { font-size: 18px; }
+.app.tab .feed, .app.tab.open .feed { display: flex; grid-column: 1 / -1; }
+.app.tab .view, .app.tab #split, .app.tab #back { display: none; }
+.app.tab.open .view { display: flex; grid-column: 1 / -1; }
+.app.tab .head { border-bottom: 0; }
+.app.tab .head .t { flex-basis: 100%; }
 .groups h3 { margin: 0 0 8px; font-size: 14px; }
 .groups section { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 #sMain { max-width: 560px; }
@@ -266,6 +275,14 @@ button.danger:hover:not(:disabled) { background: #8f1d17; }
           <label><input type="radio" name="theme" value="light">라이트</label>
           <label><input type="radio" name="theme" value="dark">다크</label>
         </div>
+      </section>
+      <section class="backup">
+        <h3 id="openT">글 여는 방식</h3>
+        <div class="themes" id="openIn" role="radiogroup" aria-labelledby="openT">
+          <label><input type="radio" name="openIn" value="frame">화면 안</label>
+          <label><input type="radio" name="openIn" value="tab">네이버 탭</label>
+        </div>
+        <p>네이버 탭은 로그인이 유지되어 공감도 누를 수 있습니다. 처음 열린 탭을 브라우저의 화면 분할로 옆에 두면 다음 글도 그 자리에 열립니다.</p>
       </section>
       <div id="keyHome"><section class="backup" id="keyBox" hidden>
         <h3 id="keyT">로그인</h3>
@@ -502,6 +519,7 @@ function emptyList() {
 function select(p) {
   current = p;
   if (!p) closeComment();
+  if (tabMode()) return selectTab(p);
   if (p && mine()) sideOpen = true; // 내 글은 댓글을 보려고 고르는 것이라 댓글창을 바로 연다
   $('app').classList.toggle('open', !!p);
   renderHead();
@@ -514,6 +532,19 @@ function select(p) {
 const postUrl = (p) => `https://blog.naver.com/${p.blogId}/${p.logNo}`;
 const commentUrl = (p) => `https://m.blog.naver.com/CommentList.naver?blogId=${p.blogId}&logNo=${p.logNo}`;
 const frame = (title, src) => h('iframe', { title, src, sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox' });
+const readUrl = (p) => (mode === 'pc' ? postUrl(p) : `https://m.blog.naver.com/PostView.naver?blogId=${p.blogId}&logNo=${p.logNo}`);
+// 네이버 탭으로 읽기: 같은 이름의 탭을 계속 쓰므로, 그 탭을 화면 분할로 옆에 두면 내용만 바뀐다.
+// 진짜 네이버 페이지라 로그인이 유지된다. 기기마다 따로 정한다.
+const tabMode = () => localStorage.getItem('open') === 'tab';
+function openTab(url) {
+  if (!window.open(url, 'naver-post')) toast('팝업이 차단됐어요. 주소창 옆에서 이 페이지의 팝업을 허용해 주세요.');
+}
+function selectTab(p) {
+  $('app').classList.toggle('open', !!p);
+  if (p) openTab(mine() ? commentUrl(p) : readUrl(p)); // 내 글은 댓글을 보려고 고르는 것이다
+  renderPost();
+  render();
+}
 // 화면 안(iframe)에 넣은 네이버 페이지에는 브라우저가 로그인 정보를 보내지 않는다.
 // 그래서 댓글은 진짜 네이버 창으로 열고, 글 옆에 비워 둔 자리에 맞춰 띄운다.
 let sideOpen = false; // 한 번 열면 다른 글을 골라도 열어 둔다
@@ -584,20 +615,21 @@ function renderHead() {
   $('head').replaceChildren(
     h('button', { id: 'back', onclick: () => select(null) }, '목록으로'),
     h('div', { className: 't meta' }, [p.name, p.category, ago(p.date), typeof p.comments === 'number' ? `댓글 ${p.comments}` : ''].filter(Boolean).join(', ')),
-    h('select', { id: 'mode', 'aria-label': '보기 방식', onchange: (e) => { mode = e.target.value; localStorage.setItem('mode', mode); renderPost(); } },
+    h('select', { id: 'mode', 'aria-label': '보기 방식', onchange: (e) => { mode = e.target.value; localStorage.setItem('mode', mode); if (tabMode()) openTab(readUrl(p)); renderPost(); } },
       h('option', { value: 'clean', selected: mode === 'clean' }, '글만'), h('option', { value: 'pc', selected: mode === 'pc' }, 'PC 화면')),
     h('div', { className: 'acts' },
-      h('button', { className: 'primary', onclick: openComment }, mine() ? '댓글 보기' : '댓글 달기'),
+      h('button', { className: 'primary', onclick: tabMode() ? () => openTab(commentUrl(p)) : openComment }, mine() ? '댓글 보기' : '댓글 달기'),
+      tabMode() ? h('button', { onclick: () => openTab(readUrl(p)) }, '글 보기') : null,
       ...(mine() ? [] : status(p) === 'todo'
         ? [h('button', { onclick: () => mark(p, 'done') }, '완료'), h('button', { className: 'plain', onclick: () => mark(p, 'skip') }, '넘기기')]
         : [h('button', { onclick: () => mark(p, null) }, '남음으로 되돌리기')])));
 }
 function renderFrame() {
   const p = current;
-  if (!p) return $('frame').replaceChildren();
+  if (!p || tabMode()) return $('frame').replaceChildren();
   // 매번 새 iframe을 만들어 '뒤로 가기' 기록이 쌓이지 않게 하고, 안쪽 페이지가 이 화면을 통째로 바꾸지는 못하게 한다
   // PC 페이지에는 블로그 메뉴가 함께 나오므로, 글만 볼 때는 네이버의 글 전용 화면을 쓴다
-  $('frame').replaceChildren(frame(p.title, mode === 'pc' ? postUrl(p) : `https://m.blog.naver.com/PostView.naver?blogId=${p.blogId}&logNo=${p.logNo}`));
+  $('frame').replaceChildren(frame(p.title, readUrl(p)));
 }
 
 function setMark(key, st) {
@@ -684,6 +716,7 @@ function openAdd() {
   $('myId').value = S.myId || '';
   $('addText').value = '';
   document.querySelector(`#themes input[value=${themePref()}]`).checked = true;
+  document.querySelector(`#openIn input[value=${tabMode() ? 'tab' : 'frame'}]`).checked = true;
   showStore();
   loadMe().then(async () => { if (api.mode() === 'mssql' && me.admin && me.pc) await loadConfig(); showStore(); }).catch((e) => { editing = true; showStore(dbWhy(e)); }); // 접속 정보를 읽지 못하면 다시 입력할 수 있게 한다
   say('');
@@ -814,6 +847,13 @@ $('addOk').onclick = async () => {
   if (!ids.length) return say('블로그 아이디나 주소를 찾지 못했어요.');
   $('addText').value = '';
   await addIds(ids);
+};
+$('app').classList.toggle('tab', tabMode());
+$('openIn').onchange = (e) => {
+  select(null);
+  closeComment();
+  localStorage.setItem('open', e.target.value);
+  $('app').classList.toggle('tab', tabMode());
 };
 $('themes').onchange = (e) => { localStorage.setItem('theme', e.target.value); applyTheme(); };
 // 업데이트: iis-connect.bat이 등록해 둔 주소로 update.bat을 실행하고, 화면 파일이 바뀌면 새로 연다
