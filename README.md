@@ -2,6 +2,8 @@
 
 네이버 블로그에서 고른 서로이웃 그룹의 새 글과 내 블로그 글을 모아 보고, 글 옆에 네이버 댓글창을 여는 개인용 로컬 웹페이지입니다. 화면과 로직은 모두 HTML·JS이고, 브라우저가 직접 읽을 수 없는 네이버 주소(CORS)만 IIS가 대신 받아 줍니다.
 
+Android 휴대폰에서는 IIS 없이 어플로 쓸 수 있습니다: [FriendPostAndroid](https://github.com/gongwonchong/FriendPostAndroid)
+
 ## 설치
 
 Windows 10/11에서 한 번만 하면 됩니다. 설치에는 관리자 권한이 필요합니다.
