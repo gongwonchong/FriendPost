@@ -148,7 +148,7 @@ const why = (e) => WHY[e.why] || (/^query \d+$/.test(e.why) ? `SQL Server에 연
 const ASKED = 'friendpost-asked';
 async function needInstall() {
   if (localStorage.getItem(ASKED) || where === 'db') return false;
-  try { const info = await setup(); return info.pc && !info.ready; } catch { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname); }
+  try { const info = await setup(); return info.pc && !info.ready; } catch { return /^(.+\.)?localhost$|^127\.0\.0\.1$/.test(location.hostname); }
 }
 const installed = () => localStorage.setItem(ASKED, '1');
 // 업데이트한 뒤 브라우저에 남은 옛 화면이 열리지 않도록, 새것인지 확인하고 넘어간다
@@ -158,7 +158,7 @@ async function go(page) {
 }
 
 // ---------- 네이버에서 받기 ----------
-// 브라우저는 네이버를 직접 읽을 수 없어(CORS) IIS가 아래 세 주소만 대신 받아 준다. 앱 폴더 기준 주소라 폴더 이름이나 도메인이 바뀌어도 된다. 이 PC의 쿠키는 보내지 않는다.
+// 브라우저는 네이버를 직접 읽을 수 없어(CORS) IIS가 아래에 쓰는 주소만 대신 받아 준다. 앱 폴더 기준 주소라 폴더 이름이나 도메인이 바뀌어도 된다. 이 PC의 쿠키는 보내지 않는다.
 async function naver(path, ms) {
   const res = await fetch('naver/' + path, { headers: { 'X-FriendPost': '1' }, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(ms) });
   if (!res.ok) throw new Error('응답 ' + res.status);
@@ -351,6 +351,48 @@ async function myPosts(page) {
   return { id, posts, done: !posts.length || (total ? page * size >= total : posts.length < size) };
 }
 
+// ---------- 답글 안 단 댓글 ----------
+// 댓글 목록도 공식 API가 아니라 막히거나 바뀔 수 있다. 설정에서 켰을 때만 화면(replies.js)이 부른다
+// 네이버에 몰아서 묻지 않도록 0.5초씩 쉬며 하나씩 받는다
+async function slowly(path) {
+  await new Promise((ok) => setTimeout(ok, 500));
+  return (await naver(path, 15000)).json();
+}
+const blogNos = new Map(); // 블로그 아이디 -> 댓글 목록 주소에 쓰는 블로그 번호
+async function blogNo({ blogId, logNo }) {
+  if (!blogNos.has(blogId)) {
+    const no = toCount((await slowly(`info/${blogId}/${logNo}`)).result?.blogNo);
+    if (!no) throw new Error('블로그 번호 없음');
+    blogNos.set(blogId, no);
+  }
+  return blogNos.get(blogId);
+}
+// 글 하나의 댓글과 답글을 한 줄로 이어 돌려준다. 댓글이 아주 많으면 최근 200개까지만 본다
+async function comments(post) {
+  const no = await blogNo(post);
+  const all = [];
+  for (let page = 1, pages = 1; page <= Math.min(pages, 4); page++) {
+    const data = await slowly(`comments/${no}/${post.logNo}/${page}`);
+    const list = data.result?.commentList;
+    if (!data.success || !Array.isArray(list)) throw new Error(`네이버 응답 ${data.code ?? '없음'} ${data.message ?? ''}`.trim());
+    pages = data.result.pageModel?.totalPages || 1;
+    all.push(...list.flatMap((c) => [c, ...(c.replyList || [])]));
+  }
+  return all;
+}
+// 남이 쓴 댓글 가운데 내가 답글을 달지 않은 것의 수
+async function unanswered(post) {
+  let all;
+  try { all = await comments(post); } catch (e) { throw new Error(`답글 여부를 확인하지 못했어요 (${reason(e)})`); }
+  const byMe = (c) => [state.myId, post.blogId].some((id) => same(id, c.profileUserId || ''));
+  // 누가 썼는지 나오지 않는 답글(비밀 답글)은 내 답글로 보고, 답글이 많아 다 오지 않았으면 답한 것으로 본다
+  const answered = (c) => {
+    const replies = all.filter((r) => r.replyLevel > 1 && r.parentCommentNo === c.commentNo);
+    return replies.some((r) => !r.deleted && (!r.profileUserId || byMe(r))) || c.replyCount > replies.length;
+  };
+  return all.filter((c) => c.replyLevel === 1 && !c.deleted && !byMe(c) && !answered(c)).length;
+}
+
 // ---------- 변경 ----------
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 function groupName(name) {
@@ -442,6 +484,7 @@ return {
   refresh,
   feed: readFeed,
   myPosts,
+  unanswered,
   // 이웃 목록과 완료 표시를 모두 지운다
   reset: () => queued(async () => {
     if (where === 'db') rev = (await db('POST', '?reset')).rev;
