@@ -5,9 +5,14 @@ localStorage.removeItem('open'); // 예전에 고르던 글 여는 방식
 
 const MOBILE = 'https://m.blog.naver.com';
 const postUrl = (p) => `https://blog.naver.com/${p.blogId}/${p.logNo}`;
+// 내 글의 수정 화면. 편집기 주소(PostUpdateForm.naver)를 바로 열면 편집기가 나오지 않는다고 해서 블로그 주소를 거친다
+const editUrl = (p) => `https://blog.naver.com/${p.blogId}?Redirect=Update&logNo=${p.logNo}`;
 const commentUrl = (p) => `${MOBILE}/CommentList.naver?blogId=${p.blogId}&logNo=${p.logNo}`;
 // PC 페이지에는 블로그 메뉴가 함께 나오므로, 글만 볼 때는 네이버의 글 전용 화면을 쓴다
 const readUrl = (p) => (mode === 'pc' ? postUrl(p) : `${MOBILE}/PostView.naver?blogId=${p.blogId}&logNo=${p.logNo}`);
+
+// PC에서 내 글은 댓글만 보려고 고르므로 글 자리를 없애고, 댓글창을 오른쪽 전체에 띄운다
+const commentOnly = () => mine() && winMode();
 
 function select(p) {
   const moved = p?.key !== current?.key; // 다른 글로 옮겼는지
@@ -17,10 +22,7 @@ function select(p) {
   else if (moved && autoClose()) closeComment(); // 자동 닫힘을 끄면 열어 둔 댓글창도 같은 글로 옮긴다
   $('app').classList.toggle('open', !!p);
   renderHead();
-  if (p && winMode()) {
-    if (mine()) closeRead(); // 내 글은 댓글창만 띄운다. 이웃 글을 읽던 글창이 남아 있으면 닫는다
-    else showRead();
-  }
+  if (p && winMode() && !mine()) showRead();
   // 댓글창이 늦지 않도록 가장 먼저 열고, 목록과 글은 그다음에 그린다
   if (p && sideOpen) showComment();
   render();
@@ -40,7 +42,7 @@ function renderHead() {
   $('head').replaceChildren(
     h('button', { id: 'back', onclick: () => select(null) }, '목록으로'),
     h('div', { className: 't meta' }, [p.name, p.category, ago(p.date), comments].filter(Boolean).join(', ')),
-    modeSelect(),
+    ...(commentOnly() ? [] : [modeSelect()]),
     h('div', { className: 'acts' }, ...actionButtons(p)));
 }
 
@@ -59,6 +61,7 @@ function modeSelect() {
 
 function actionButtons(p) {
   const comment = h('button', { className: 'primary', onclick: openComment }, mine() ? '댓글 보기' : '댓글 달기');
+  if (commentOnly()) return [comment, h('button', { title: '네이버의 글 수정 화면을 새 탭으로 엽니다', onclick: openEdit }, '글 편집')];
   if (mine()) return [comment];
   if (status(p) !== 'todo') return [comment, h('button', { onclick: () => mark(p, null) }, '남음으로 되돌리기')];
   return [comment,
@@ -67,13 +70,13 @@ function actionButtons(p) {
 }
 
 function renderFrame() {
-  if (!current) return $('frame').replaceChildren();
+  if (!current || commentOnly()) return $('frame').replaceChildren();
   $('frame').replaceChildren(winMode() ? readNote() : readFrame(current));
 }
 function readNote() {
   return h('div', { className: 'note' },
-    h('p', {}, h('b', {}, mine() ? '내 글은 댓글창만 열립니다.' : '글은 이 자리에 네이버 창으로 열립니다.')),
-    h('p', {}, mine() ? '글도 보려면 아래 버튼을 누르세요.' : '이 화면으로 돌아오면 글창은 저절로 닫힙니다.'),
+    h('p', {}, h('b', {}, '글은 이 자리에 네이버 창으로 열립니다.')),
+    h('p', {}, '이 화면으로 돌아오면 글창은 저절로 닫힙니다.'),
     h('button', { className: 'primary', onclick: showRead }, '글 열기'));
 }
 // 매번 새 iframe을 만들어 '뒤로 가기' 기록이 쌓이지 않게 하고, 안쪽 페이지가 이 화면을 통째로 바꾸지는 못하게 한다
@@ -83,6 +86,7 @@ function readFrame(p) {
 }
 
 function renderSide() {
+  $('frame').hidden = commentOnly();
   // 네이버 창으로 읽을 때는 글 창의 크기가 달라지지 않게 댓글 자리를 늘 비워 둔다
   $('side').hidden = !(current && (sideOpen || winMode()));
   $('sInfo').textContent = autoClose() ? '이 화면으로 돌아오면 댓글창은 저절로 닫힙니다.' : '안 보이면 이 화면 뒤에 있는 것입니다.';
@@ -128,6 +132,12 @@ function showRead() {
 function closeRead() {
   readWin?.close();
   readWin = null;
+}
+
+// 고치던 글을 잃지 않게, 열려 있던 탭을 다시 쓰지 않고 늘 새 탭으로 연다
+function openEdit() {
+  leave();
+  window.open(editUrl(current), '_blank', 'noreferrer');
 }
 
 // 네이버 창을 벗어나 이 화면으로 돌아오면 글창을 닫고, 자동 닫힘을 켰으면 댓글창도 닫는다.

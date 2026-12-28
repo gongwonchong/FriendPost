@@ -227,6 +227,7 @@ h1, h2, p { margin: 0; }
   background: var(--soft);
   border-left: 8px solid var(--bg);
 }
+#frame[hidden] + #side { flex: 1; border: 0; }
 #mode { padding: 5px 6px; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; }
 #none { margin: auto; padding: 24px; color: var(--sub); }
