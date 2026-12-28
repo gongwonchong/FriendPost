@@ -1,8 +1,11 @@
 ﻿# GitHub(origin)에서 최신 소스를 받고, IIS에 적용된 것이 마지막 커밋과 다르면 그 커밋을 적용합니다. 설정 창의 업데이트 버튼이 이 파일을 엽니다.
 # 적용할 파일은 이 폴더가 아니라 커밋에서 꺼냅니다. 고치던 파일이 있어도 멈추지 않고, 그 파일은 적용하지도 바꾸지도 않습니다.
+# ZIP으로 받은 폴더(.git이 없는 폴더)면 git 없이 GitHub에서 ZIP을 받아 적용하고, 이 폴더의 파일도 새 버전으로 바꿉니다.
 $ErrorActionPreference = 'Stop'
 $When = '--date=format-local:%Y-%m-%d %H:%M' # 커밋한 날짜와 시간을 이 PC의 시간대로 보여준다
 $env:GIT_TERMINAL_PROMPT = '0'
+$Repo = 'gongwonchong/FriendPost'
+$UseGit = Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')
 
 # 이 폴더와 GitHub 중 더 새로운 커밋을 돌려준다
 function Get-Latest {
@@ -22,17 +25,73 @@ function Get-Latest {
   return $there
 }
 
+# ---------- ZIP으로 받은 폴더 ----------
+function Get-GitHub([string]$Path) { Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 -Uri "https://api.github.com/repos/$Repo/$Path" }
+# GitHub가 알려 준 커밋 시각을 이 PC의 시간대로 바꾼다
+function Get-LocalDate($Commit) { ([DateTime]$Commit.commit.committer.date).ToLocalTime().ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) }
+
+function Get-LatestOnline {
+  Write-Host 'GitHub에서 최신 소스를 확인합니다...'
+  try { $c = Get-GitHub 'commits/main' } catch { throw "GitHub에서 최신 버전을 확인하지 못했습니다. 잠시 뒤 다시 해 주세요. ($($_.Exception.Message))" }
+  if ("$($c.sha)" -notmatch '^[0-9a-f]{40}$') { throw 'GitHub의 응답에서 최신 버전을 찾지 못했습니다.' }
+  return [pscustomobject]@{ Commit = $c.sha; Date = Get-LocalDate $c }
+}
+
+function Show-NewCommitsOnline([string]$From, [string]$To) {
+  try { $diff = Get-GitHub "compare/$From...$To" } catch { return } # 목록은 보여주기만 하므로 못 받아도 업데이트는 한다
+  if ($diff.status -ne 'ahead') { return }
+  $commits = @($diff.commits)
+  [array]::Reverse($commits) # 새것부터
+  Write-Host '  바뀐 내용:'
+  $commits | ForEach-Object { Write-Host "    $($_.sha.Substring(0, 7)) ($(Get-LocalDate $_)) $(($_.commit.message -split '\n')[0])" }
+}
+
+# 받은 새 버전으로 이 폴더의 파일을 바꾼다. 고친 파일인지 알 수 없으므로, 달라지는 파일은 바꾸기 전 것을 update-backup에 남긴다.
+function Update-Folder([string]$Copy) {
+  $names = Get-ChildItem -LiteralPath $Copy -File -Recurse -Force | ForEach-Object { $_.FullName.Substring($Copy.Length + 1) }
+  $changed = @($names | Where-Object { (Read-Text (Join-Path $PSScriptRoot $_)) -cne (Read-Text (Join-Path $Copy $_)) })
+  if (-not $changed) { return }
+  $backup = Join-Path $PSScriptRoot 'update-backup'
+  try {
+    if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
+    # 모두 백업한 뒤에 바꾼다
+    foreach ($name in $changed) {
+      $file = Join-Path $PSScriptRoot $name; $old = Join-Path $backup $name
+      if (-not (Test-Path -LiteralPath $file)) { continue }
+      New-Item -ItemType Directory -Force -Path (Split-Path $old) | Out-Null
+      Copy-Item -LiteralPath $file $old
+    }
+    foreach ($name in $changed) {
+      $file = Join-Path $PSScriptRoot $name
+      New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+      Copy-Item -LiteralPath (Join-Path $Copy $name) $file -Force
+    }
+    Write-Host '이 폴더의 파일도 새 버전으로 바꿨습니다. 바꾸기 전 파일은 update-backup 폴더에 있습니다.'
+  } catch { Write-Host "이 폴더의 파일을 다 바꾸지 못했습니다. 받은 버전은 IIS에 그대로 적용합니다. ($($_.Exception.Message))" -ForegroundColor Yellow }
+}
+
+# ---------- 적용할 파일 ----------
 # 커밋의 파일을 임시 폴더에 꺼낸다. 적용하는 관리자 창이 나중까지 쓰므로 여기서 지우지 않고, 하루 지난 것을 다음번에 지운다.
 function Export-Commit([string]$Commit) {
   $temp = [IO.Path]::GetTempPath()
   Get-ChildItem -LiteralPath $temp -Directory -Filter 'FriendPost-update-*' | Where-Object { $_.CreationTime -lt (Get-Date).AddDays(-1) } |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   $copy = Join-Path $temp "FriendPost-update-$($Commit.Substring(0, 7))-$(Get-Date -Format HHmmssfff)"
-  git archive --format=zip "--output=$copy.zip" $Commit
-  if ($LASTEXITCODE -ne 0) { throw '커밋의 파일을 꺼내지 못했습니다.' }
+  if ($UseGit) {
+    git archive --format=zip "--output=$copy.zip" $Commit
+    if ($LASTEXITCODE -ne 0) { throw '커밋의 파일을 꺼내지 못했습니다.' }
+  } else {
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "https://github.com/$Repo/archive/$Commit.zip" -OutFile "$copy.zip" }
+    catch { throw "GitHub에서 새 버전을 내려받지 못했습니다. ($($_.Exception.Message))" }
+  }
   Add-Type -AssemblyName System.IO.Compression.FileSystem # Expand-Archive는 PowerShell 7 창에서 열었을 때 실패한다
   [IO.Compression.ZipFile]::ExtractToDirectory("$copy.zip", $copy)
   Remove-Item -LiteralPath "$copy.zip"
+  if (-not $UseGit) { # GitHub의 ZIP은 파일이 폴더 하나에 들어 있으므로 그 폴더를 꺼낸다
+    Rename-Item -LiteralPath $copy "$(Split-Path $copy -Leaf)-zip"
+    Move-Item -LiteralPath (Get-ChildItem -LiteralPath "$copy-zip" -Directory)[0].FullName $copy
+    Remove-Item -LiteralPath "$copy-zip" -Recurse -Force
+  }
   return $copy
 }
 
@@ -62,10 +121,10 @@ function Get-Difference([string]$Dir, [string]$Commit, [string]$Public) {
   if (-not (Test-Path -LiteralPath $Dir)) { return '적용했던 폴더가 없어졌습니다.' }
   $was = Read-Version $Dir
   if (-not $was) { return '적용된 버전의 기록이 없습니다.' }
-  $known = @(git rev-list $Commit) -contains $was.commit
+  $known = $UseGit -and @(git rev-list $Commit) -contains $was.commit
   Write-Host "  적용된 버전: $($was.commit.Substring(0, 7)) ($(if ($known) { git log -1 $When --format=%cd $was.commit } else { $was.date }))"
   if ($was.commit -ne $Commit) {
-    if ($known) { Show-NewCommits $was.commit $Commit }
+    if ($known) { Show-NewCommits $was.commit $Commit } elseif (-not $UseGit) { Show-NewCommitsOnline $was.commit $Commit }
     return '적용된 버전이 최신 버전과 다릅니다.'
   }
   $names = Get-ChildItem -LiteralPath $Public -File -Recurse | ForEach-Object { $_.FullName.Substring($Public.Length + 1) }
@@ -94,18 +153,26 @@ function Test-Outdated([string]$Commit, [string]$Public) {
 
 Set-Location -LiteralPath $PSScriptRoot
 try {
-  if (-not (Test-Path -LiteralPath '.git')) { throw 'git clone으로 받은 폴더가 아닙니다. 새 ZIP을 받아 덮어쓴 뒤 iis-connect.bat을 실행해 주세요.' }
-  if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Git이 설치되어 있지 않습니다. https://git-scm.com 에서 설치해 주세요.' }
-  $branch = git rev-parse --abbrev-ref HEAD
-  if ($branch -ne 'main') { throw "지금 브랜치가 main이 아닙니다: $branch" }
-  $latest = Get-Latest
-  Write-Host "최신 버전: $($latest.Substring(0, 7)) ($(git log -1 $When --format=%cd $latest))"
-  $edits = @(git status --porcelain)
+  if ($UseGit) {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Git이 설치되어 있지 않습니다. https://git-scm.com 에서 설치해 주세요.' }
+    $branch = git rev-parse --abbrev-ref HEAD
+    if ($branch -ne 'main') { throw "지금 브랜치가 main이 아닙니다: $branch" }
+    $latest = Get-Latest
+    $date = git log -1 $When --format=%cd $latest
+  } else {
+    $ProgressPreference = 'SilentlyContinue' # 진행 막대를 그리면 받는 속도가 크게 느려진다
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $online = Get-LatestOnline
+    $latest = $online.Commit; $date = $online.Date
+  }
+  Write-Host "최신 버전: $($latest.Substring(0, 7)) ($date)"
+  $edits = @(if ($UseGit) { git status --porcelain })
   if ($edits) {
     Write-Host '아직 커밋하지 않은 파일이 있어 최신 버전의 내용만 적용합니다. 아래 파일은 이 폴더에 그대로 둡니다.' -ForegroundColor Yellow
     $edits | ForEach-Object { Write-Host "  $($_.Substring(3))" }
   }
   $copy = Export-Commit $latest
+  if (-not $UseGit) { Update-Folder $copy }
   if (-not (Test-Outdated $latest (Join-Path $copy 'public'))) {
     Remove-Item -LiteralPath $copy -Recurse -Force
     Write-Host '서버에 이미 최신 버전이 적용되어 있어 바꾸지 않았습니다.' -ForegroundColor Green
@@ -119,4 +186,4 @@ try {
   Read-Host '엔터를 누르면 닫힙니다'
   exit 1
 }
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $copy 'iis-connect.ps1') -Root $PSScriptRoot -Commit $latest
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $copy 'iis-connect.ps1') -Root $PSScriptRoot -Commit $latest -CommitDate $date
