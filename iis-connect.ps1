@@ -2,8 +2,8 @@
 # 직접 실행하면 어느 주소에 설치할지 묻습니다(iis-address.ps1). 업데이트할 때는 묻지 않고 지금 주소에 적용합니다.
 # 필요한 것은 모두 앱 폴더 안(화면 파일과 web.config)에 두므로, 폴더 이름이나 도메인이 바뀌어도 그대로 동작합니다.
 # -TestRoot 는 IIS를 건드리지 않고 지정한 폴더를 사이트 폴더로 여겨 파일만 고쳐 보는 점검용입니다.
-# update.ps1은 커밋에서 꺼낸 사본의 이 파일을 실행하면서, 원래 폴더(-Root)와 그 커밋(-Commit)을 알려 줍니다.
-param([switch]$Remove, [string]$TestRoot, [switch]$Elevated, [string]$Root, [ValidatePattern('^([0-9a-f]{40})?$')][string]$Commit)
+# update.ps1은 커밋에서 꺼낸 사본의 이 파일을 실행하면서, 원래 폴더(-Root)와 그 커밋(-Commit), 커밋한 시각(-CommitDate)을 알려 줍니다.
+param([switch]$Remove, [string]$TestRoot, [switch]$Elevated, [string]$Root, [ValidatePattern('^([0-9a-f]{40})?$')][string]$Commit, [ValidatePattern('^(\d{4}-\d\d-\d\d \d\d:\d\d)?$')][string]$CommitDate)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'iis-address.ps1')
 $RulePrefix = 'NeighborFeed-'
@@ -116,10 +116,10 @@ function Copy-Settings([string]$From, [string]$To, [string[]]$Names) {
 }
 
 # 적용한 버전을 앱 폴더의 version.json에 남긴다. 설정 창이 보여주고, update.ps1이 새 버전과 비교한다.
-# git으로 받은 폴더가 아니면 커밋 없이 적용한 시각만 남긴다.
+# ZIP으로 받은 폴더면 update.ps1이 알려 준 커밋을 남기고, 직접 실행해 알 수 없으면 적용한 시각만 남긴다.
 function Get-SourceVersion {
   $ErrorActionPreference = 'SilentlyContinue'
-  $v = [ordered]@{ commit = ''; date = ''; changed = $false; at = [DateTime]::UtcNow.ToString('o') }
+  $v = [ordered]@{ commit = $Commit; date = $CommitDate; changed = $false; at = [DateTime]::UtcNow.ToString('o') }
   if ((Test-Path -LiteralPath (Join-Path $Root '.git')) -and (Get-Command git)) {
     # 관리자 창이 다른 계정이어도 이 폴더의 기록은 읽을 수 있게 한다
     $git = @('-c', "safe.directory=$($Root -replace '\\', '/')", '-C', $Root)
@@ -302,6 +302,7 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) {
   $argLine = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Elevated -Root `"$Root`""
   if ($Commit) { $argLine += " -Commit $Commit" }
+  if ($CommitDate) { $argLine += " -CommitDate `"$CommitDate`"" }
   if ($Remove) { $argLine += ' -Remove' }
   Start-Process powershell.exe -Verb RunAs -ArgumentList $argLine
   return
