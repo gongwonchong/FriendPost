@@ -1,4 +1,4 @@
-// 설정 창: 이웃 그룹, 댓글 관리, 테마, 저장소, 기타(업데이트, 댓글창 자동 닫힘)
+// 설정 창: 이웃 그룹, 댓글 관리, 테마, 저장소, 기타(업데이트, 켜고 끄기)
 let pane = 'group'; // 오른쪽에 보여줄 것: 이웃 그룹(group), 네이버 댓글 관리(comments), 저장소(store), 기타(etc)
 let group = null; // 보고 있는 그룹
 let gathered = false; // 이웃을 새로 담았는지
@@ -14,7 +14,7 @@ function openAdd() {
   $('myId').value = S.myId || '';
   $('addText').value = '';
   document.querySelector(`#themes input[value=${themePref()}]`).checked = true;
-  showAuto();
+  showSwitches();
   showStore();
   showVersion();
   loadStore();
@@ -269,21 +269,29 @@ $('themes').onchange = (e) => {
   applyTheme();
 };
 
-// ---------- 기타: 댓글창 자동 닫힘 ----------
+// ---------- 기타: 켜고 끄기 ----------
 $('etcOpen').onclick = () => {
   pane = 'etc';
   renderGroups();
 };
-function showAuto() {
+function showSwitches() {
   $('autoBox').hidden = !winMode();
-  $('autoSw').checked = autoClose();
-  $('autoText').textContent = autoClose() ? '켜기' : '끄기';
+  for (const [name, on] of [['auto', autoClose()], ['reply', repliesOn()]]) {
+    $(name + 'Sw').checked = on;
+    $(name + 'Text').textContent = on ? '켜기' : '끄기';
+  }
 }
 $('autoSw').onchange = (e) => {
   localStorage.setItem('autoClose', e.target.checked ? 'on' : 'off');
-  showAuto();
+  showSwitches();
   if (autoClose()) closeComment(); // 남아 있던 댓글창도 바로 닫는다
   else renderSide();
+};
+$('replySw').onchange = (e) => {
+  localStorage.setItem('replies', e.target.checked ? 'on' : 'off');
+  showSwitches();
+  render();
+  watchReplies(true);
 };
 
 // ---------- 기타: 업데이트 ----------

@@ -47,9 +47,7 @@ function showUserIcon() {
   const icon = $('userOpen');
   const name = me.pending ? `계정 (권한 대기 ${me.pending}명)` : me.user ? `계정: ${me.user}` : '로그인';
   icon.hidden = api.mode() === 'json'; // JSON이면 계정이 없다
-  icon.title = name;
-  icon.setAttribute('aria-label', name);
-  if (me.pending) icon.dataset.wait = me.pending; else delete icon.dataset.wait;
+  labelIcon(icon, name, me.pending);
 }
 
 // 업데이트와 초기화는 시스템 관리자만 할 수 있다

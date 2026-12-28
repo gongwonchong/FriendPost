@@ -1,6 +1,7 @@
 data.json
 data.json.*
 .iis-proxy-enabled-by-app
+.iis-referer-allowed-by-app
 .iis-applied
 public/version.json
 node_modules/

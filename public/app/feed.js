@@ -61,6 +61,7 @@ async function loadOlder() {
   }
   o.busy = false;
   if (o === old && mine()) render();
+  watchReplies();
 }
 
 // ---------- 보여줄 글 고르기 ----------
@@ -109,6 +110,7 @@ function render() {
   $('vName').textContent = mine() ? '내 블로그' : '서로이웃 피드';
   renderTabs();
   renderList();
+  showReplies();
 }
 
 let blogSig = '';
@@ -155,13 +157,14 @@ function renderList() {
 
 function postRow(p) {
   const comments = typeof p.comments === 'number' ? h('b', { className: 'cm' }, `댓글 ${p.comments}`) : null;
+  const left = leftOf(p) ? h('b', { className: 'left' }, `답글 안 단 댓글 ${leftOf(p)}`) : null;
   const image = p.image
     ? h('img', { src: p.image, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onerror() { this.remove(); } })
     : null;
-  return h('button', { className: 'post' + (current?.key === p.key ? ' on' : ''), onclick: () => select(p) },
+  return h('button', { className: 'post' + (current?.key === p.key ? ' on' : ''), 'data-key': p.key, onclick: () => select(p) },
     h('span', { className: 'tx' },
       h('span', { className: 'tt' }, p.title),
-      h('span', { className: 'meta' }, `${mine() ? '' : p.name + ', '}${ago(p.date)}`, comments)),
+      h('span', { className: 'meta' }, `${mine() ? '' : p.name + ', '}${ago(p.date)}`, comments, left)),
     image);
 }
 
@@ -245,6 +248,7 @@ async function loadFeed(force) {
   loading = true;
   $('refresh').disabled = true;
   render();
+  watchReplies(force);
   try {
     for (;;) {
       const d = api.feed({ ...scope, since, start, force });

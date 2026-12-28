@@ -50,6 +50,7 @@ darkOS.addEventListener('change', applyTheme);
     </div>
     <div id="list"></div>
     <div id="updated" role="status"></div>
+    <div id="replyNote" role="status"></div>
   </section>
   <main class="view" aria-label="포스트 내용">
     <p id="none">왼쪽 피드에서 글을 고르면 여기에 내용이 나옵니다.</p>
@@ -185,6 +186,11 @@ darkOS.addEventListener('change', applyTheme);
         <label class="switch"><b>댓글창 자동 닫힘</b><span id="autoText" aria-hidden="true"></span><input type="checkbox" role="switch" id="autoSw" aria-describedby="autoInfo"></label>
         <p id="autoInfo">켜면 이 화면으로 돌아올 때 댓글창이 닫힙니다. 등록하지 않은 댓글은 지워질 수 있으니, 남겨 두려면 끄세요.</p>
       </section>
+      <section class="backup">
+        <label class="switch"><b>답글 안 단 댓글 표시</b><span id="replyText" aria-hidden="true"></span><input type="checkbox" role="switch" id="replySw" aria-describedby="replyInfo replyWarn"></label>
+        <p id="replyInfo">켜면 이 화면을 열 때 내 글의 댓글을 확인해, 답글을 달지 않은 댓글 수를 내 블로그 아이콘과 글 목록에 보여줍니다. 비밀댓글은 정확하지 않을 수 있습니다.</p>
+        <p class="warn" id="replyWarn"><b>주의:</b> 네이버가 공식으로 제공하는 방법이 아닙니다. 네이버 이용약관은 자동화된 프로그램으로 게시물을 무단 수집하는 것을 금지하는데, 이 확인도 여기에 해당한다고 볼 수 있습니다. 네이버가 접속이나 서비스 이용을 막을 수 있으니, 감수할 수 있을 때만 켜 주세요.</p>
+      </section>
     </div>
     <div class="gmain parts" id="sMain" hidden>
       <p id="stNote" role="status"></p>
@@ -255,7 +261,7 @@ darkOS.addEventListener('change', applyTheme);
 
 <!-- 업데이트한 뒤 브라우저에 남은 옛 파일이 섞이면 버튼이 멈추므로 항상 새로 받는다. main.js는 마지막이어야 한다 -->
 <script>
-for (const file of ['data', 'app/common', 'app/feed', 'app/post', 'app/settings', 'app/qr', 'app/account', 'app/main']) {
+for (const file of ['data', 'app/common', 'app/feed', 'app/post', 'app/replies', 'app/settings', 'app/qr', 'app/account', 'app/main']) {
   document.write(`<script src="${file}.js?v=${Date.now()}"><\/script>`);
 }
 </script>

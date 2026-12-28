@@ -11,15 +11,23 @@ if (-not $Root) { $Root = $PSScriptRoot } # 기록과 data.json이 있는 폴더
 $Source = Join-Path $PSScriptRoot 'public'
 # IIS에 복사할 파일. 서버 파일을 먼저, 첫 화면(index.html)을 마지막에 바꾼다. public에 파일을 더하면 여기에도 적는다.
 $AppFiles = @('store.ashx', 'data.js') +
-  @('main.css', 'common.js', 'feed.js', 'post.js', 'settings.js', 'qr.js', 'account.js', 'main.js' | ForEach-Object { "app\$_" }) +
+  @('main.css', 'common.js', 'feed.js', 'post.js', 'replies.js', 'settings.js', 'qr.js', 'account.js', 'main.js' | ForEach-Object { "app\$_" }) +
   @('install.html', 'main.html', 'index.html')
 $DataFiles = 'App_Data\friendpost-db.dat', 'App_Data\friendpost-accounts.json' # 서버가 만드는 SQL 접속 정보와 계정
 $Id = '([a-z0-9_-]{2,40})'
-# 앱 폴더를 기준으로 한 주소. 네이버의 정해진 공개 주소 세 개만 대신 받아 준다(ARR).
+# 앱 폴더를 기준으로 한 주소. 네이버의 정해진 공개 주소 다섯 개만 대신 받아 준다(ARR).
+# 댓글 목록과 거기에 쓰는 블로그 번호(info)는 네이버 블로그 화면에서 온 요청만 받으므로 Referer를 그 주소로 바꿔 보낸다.
+$Blog = 'https://m.blog.naver.com/'
+# {R:1}은 블로그 번호, {R:2}는 글 번호, {R:3}은 쪽
+$CommentList = 'https://apis.naver.com/commentBox/cbox/web_naver_list_json.json?ticket=blog&pool=blogid&templateId=default&lang=ko' +
+  '&objectId={R:1}_201_{R:2}&groupId={R:1}&listType=OBJECT&pageType=more&page={R:3}&pageSize=50&indexSize=10&replyPageSize=10' +
+  '&followSize=5&initialize=true&useAltSort=true&sort=NEW&country=&_cv=&userType=&categoryId='
 $Rules = @(
   @('rss',   "^naver/rss/$Id\.xml$", 'https://rss.blog.naver.com/{R:1}.xml'),
   @('list',  "^naver/list/$Id/(\d{1,4})$", 'https://blog.naver.com/PostTitleListAsync.naver?blogId={R:1}&viewdate=&currentPage={R:2}&categoryNo=0&parentCategoryNo=0&countPerPage=30'),
-  @('count', "^naver/count/$Id/(\d{1,4})$", 'https://m.blog.naver.com/api/blogs/{R:1}/post-list?categoryNo=0&itemCount=30&page={R:2}')
+  @('count', "^naver/count/$Id/(\d{1,4})$", 'https://m.blog.naver.com/api/blogs/{R:1}/post-list?categoryNo=0&itemCount=30&page={R:2}'),
+  @('info',  "^naver/info/$Id/(\d{1,20})$", 'https://m.blog.naver.com/api/blogs/{R:1}/posts/{R:2}/comments-info', $Blog),
+  @('comments', '^naver/comments/(\d{1,20})/(\d{1,20})/(\d{1,2})$', $CommentList, $Blog)
 )
 
 # ---------- 파일 ----------
@@ -53,7 +61,8 @@ function Add-Rules([string]$File) {
   foreach ($r in $Rules) {
     $part = $xml.CreateDocumentFragment()
     $to = [Security.SecurityElement]::Escape($r[2])
-    $part.InnerXml = "<rule name=`"$RulePrefix$($r[0])`" stopProcessing=`"true`"><match url=`"$($r[1])`" /><conditions logicalGrouping=`"MatchAll`"><add input=`"{REQUEST_METHOD}`" pattern=`"^GET$`" /><add input=`"{HTTP_X_FRIENDPOST}`" pattern=`"^1$`" /></conditions><action type=`"Rewrite`" url=`"$to`" appendQueryString=`"false`" /></rule>"
+    $from = if ($r[3]) { "<serverVariables><set name=`"HTTP_REFERER`" value=`"$($r[3])`" /></serverVariables>" }
+    $part.InnerXml = "<rule name=`"$RulePrefix$($r[0])`" stopProcessing=`"true`"><match url=`"$($r[1])`" /><conditions logicalGrouping=`"MatchAll`"><add input=`"{REQUEST_METHOD}`" pattern=`"^GET$`" /><add input=`"{HTTP_X_FRIENDPOST}`" pattern=`"^1$`" /></conditions>$from<action type=`"Rewrite`" url=`"$to`" appendQueryString=`"false`" /></rule>"
     $rule = $part.FirstChild
     if ($last) { [void]$node.InsertAfter($rule, $last) } else { [void]$node.PrependChild($rule) }
     $last = $rule
@@ -190,6 +199,22 @@ function Clear-Place($App) {
   foreach ($f in $folders) { if ((Test-Path -LiteralPath $f) -and -not (Get-ChildItem -LiteralPath $f -Force)) { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue } }
 }
 
+# ---------- Referer 허락 ----------
+# 앱 폴더의 규칙이 Referer를 바꾸려면 IIS 전체 설정의 허락 목록에 있어야 한다. 이 앱이 넣었으면 표시를 남겨 두었다가 해제할 때 뺀다
+$AllowList = @{ PSPath = 'MACHINE/WEBROOT/APPHOST'; Filter = 'system.webServer/rewrite/allowedServerVariables' }
+$AllowFlag = Join-Path $Root '.iis-referer-allowed-by-app'
+function Test-Referer { [bool](Get-WebConfiguration -PSPath $AllowList.PSPath -Filter "$($AllowList.Filter)/add[@name='HTTP_REFERER']") }
+function Add-Referer {
+  if (Test-Referer) { return }
+  Add-WebConfigurationProperty @AllowList -Name '.' -Value @{ name = 'HTTP_REFERER' }
+  Set-Content -LiteralPath $AllowFlag '1'
+}
+function Remove-Referer {
+  if (-not (Test-Path -LiteralPath $AllowFlag)) { return }
+  if (Test-Referer) { Remove-WebConfigurationProperty @AllowList -Name '.' -AtElement @{ name = 'HTTP_REFERER' } }
+  Remove-Item -LiteralPath $AllowFlag
+}
+
 # ---------- 확인 ----------
 function Get-Address($Site) {
   foreach ($b in $Site.bindings.Collection) {
@@ -297,6 +322,7 @@ try {
   $flag = Join-Path $Root '.iis-proxy-enabled-by-app'
   $applied = Join-Path $Root '.iis-applied' # 적용한 앱 폴더 목록. update.ps1이 관리자 권한 없이 비교할 때 쓴다
   $wasOn = (Get-WebConfigurationProperty @proxy).Value
+  $wasAllowed = Test-Path -LiteralPath $AllowFlag
   try {
     if ($Remove) {
       Update-Files $places $apps $true
@@ -306,6 +332,7 @@ try {
         if (-not $others) { Set-WebConfigurationProperty @proxy -Value $false }
         Remove-Item -LiteralPath $flag
       }
+      Remove-Referer
       if (Test-Path -LiteralPath $applied) { Remove-Item -LiteralPath $applied }
     } else {
       $blogId = ''
@@ -313,6 +340,7 @@ try {
       if (Test-Path -LiteralPath $dataFile) { $my = (Get-Content -LiteralPath $dataFile -Raw -Encoding UTF8 | ConvertFrom-Json).myId; if ($my) { $blogId = $my } }
       if (-not $blogId) { $blogId = Read-Host '확인에 쓸 네이버 블로그 아이디(내 블로그)를 적어 주세요' }
       if (-not $wasOn) { Set-WebConfigurationProperty @proxy -Value $true; Set-Content -LiteralPath $flag '1' }
+      try { Add-Referer } catch { Write-Host "Referer를 허락하지 못해 '답글 안 단 댓글 표시'는 쓸 수 없습니다. 나머지는 그대로 됩니다. ($($_.Exception.Message))" -ForegroundColor Yellow }
       if ($old) { Copy-Settings $old.Dir $target.Dir 'web.config' }
       Update-Files $places $apps $false
       foreach ($a in $apps) { Protect-DataFolder $a.Dir $a.Pool }
@@ -336,6 +364,7 @@ try {
   } catch {
     Restore-Undo
     if (-not $Remove -and -not $wasOn) { Set-WebConfigurationProperty @proxy -Value $false; Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue }
+    if (-not $Remove -and -not $wasAllowed) { Remove-Referer }
     if ($target) { Clear-Place $target }
     Write-Host '문제가 생겨 원래 설정으로 되돌렸습니다.'
     throw

@@ -11,6 +11,13 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
+// 오른쪽 위 아이콘의 이름과, 그 위에 얹는 숫자
+function labelIcon(icon, name, count) {
+  icon.title = name;
+  icon.setAttribute('aria-label', name);
+  if (count) icon.dataset.wait = count; else delete icon.dataset.wait;
+}
+
 let S = { myId: '', groups: [], neighbors: [], marks: {} }; // 저장된 이웃 목록
 let dbDown = ''; // 저장 방식이 MSSQL인데 목록을 받지 못한 까닭
 const dbWhy = api.why;
