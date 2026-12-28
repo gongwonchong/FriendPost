@@ -11,8 +11,9 @@ if (-not $Root) { $Root = $PSScriptRoot } # 기록과 data.json이 있는 폴더
 $Source = Join-Path $PSScriptRoot 'public'
 # IIS에 복사할 파일. 서버 파일을 먼저, 첫 화면(index.html)을 마지막에 바꾼다. public에 파일을 더하면 여기에도 적는다.
 $AppFiles = @('store.ashx', 'data.js') +
-  @('main.css', 'common.js', 'feed.js', 'post.js', 'replies.js', 'settings.js', 'qr.js', 'account.js', 'main.js' | ForEach-Object { "app\$_" }) +
-  @('install.html', 'main.html', 'index.html')
+  @('main.css', 'common.js', 'feed.js', 'post.js', 'replies.js', 'settings.js', 'qr.js', 'account.js', 'main.js',
+    'phone.css', 'phone-post.js', 'phone-settings.js' | ForEach-Object { "app\$_" }) +
+  @('install.html', 'mobile.html', 'main.html', 'index.html')
 $DataFiles = 'App_Data\friendpost-db.dat', 'App_Data\friendpost-accounts.json' # 서버가 만드는 SQL 접속 정보와 계정
 $Id = '([a-z0-9_-]{2,40})'
 # 앱 폴더를 기준으로 한 주소. 네이버의 정해진 공개 주소 다섯 개만 대신 받아 준다(ARR).

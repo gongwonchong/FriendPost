@@ -7,6 +7,15 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23156082'/%3E%3Cpath d='M8 7h16a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-8l-6 5v-5H8a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3z' fill='%23fff'/%3E%3Cpath d='M10 12.5h12M10 17h7' stroke='%23196b24' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="dns-prefetch" href="https://m.blog.naver.com">
 <script>
+// 휴대폰이면 휴대폰용 화면으로 보낸다. 휴대폰에서 PC 화면을 골랐으면 그대로 둔다
+const onPhone = matchMedia('(any-pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 600;
+const toPhone = onPhone && localStorage.getItem('screen') !== 'pc';
+if (toPhone) {
+  document.documentElement.hidden = true;
+  location.replace('mobile.html?' + Date.now());
+}
+</script>
+<script>
 // 화면이 그려지기 전에 테마를 정해 밝은 화면이 번쩍이지 않게 한다
 const darkOS = matchMedia('(prefers-color-scheme: dark)');
 const themePref = () => { const t = localStorage.getItem('theme'); return t === 'light' || t === 'dark' ? t : 'system'; };
@@ -168,6 +177,7 @@ darkOS.addEventListener('change', applyTheme);
       </section>
       <section><h3>데이터</h3><button id="stOpen">저장소 관리</button></section>
       <section><button id="etcOpen">기타</button></section>
+      <section id="phoneBox" hidden><button id="phoneGo">휴대폰 화면으로 보기</button></section>
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
     <div class="gmain" id="cMain" hidden>
@@ -261,7 +271,12 @@ darkOS.addEventListener('change', applyTheme);
 
 <!-- 업데이트한 뒤 브라우저에 남은 옛 파일이 섞이면 버튼이 멈추므로 항상 새로 받는다. main.js는 마지막이어야 한다 -->
 <script>
-for (const file of ['data', 'app/common', 'app/feed', 'app/post', 'app/replies', 'app/settings', 'app/qr', 'app/account', 'app/main']) {
+document.getElementById('phoneBox').hidden = !onPhone;
+document.getElementById('phoneGo').onclick = () => {
+  localStorage.removeItem('screen');
+  location.reload();
+};
+if (!toPhone) for (const file of ['data', 'app/common', 'app/feed', 'app/post', 'app/replies', 'app/settings', 'app/qr', 'app/account', 'app/main']) {
   document.write(`<script src="${file}.js?v=${Date.now()}"><\/script>`);
 }
 </script>

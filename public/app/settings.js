@@ -420,6 +420,13 @@ $('mvOff').onclick = async () => {
 };
 
 // ---------- SQL 접속 정보 ----------
+// 로그인했는데 아직 MSSQL에 연결하지 않았으면 account.js가 부른다
+function openDbForm() {
+  $('userDlg').close();
+  if (!$('addDlg').open) openAdd();
+  pane = 'store';
+  renderGroups();
+}
 async function loadConfig() {
   config = await api.dbConfig();
   if (!editing) fillConfig();

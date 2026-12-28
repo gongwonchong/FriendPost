@@ -1,4 +1,4 @@
-// 계정: 로그인, 회원가입, 비밀번호, OTP, 계정 관리
+// 계정: 로그인, 회원가입, 비밀번호, OTP, 계정 관리. PC 화면과 휴대폰 화면이 함께 쓴다
 let me = { pc: true, user: '', admin: false, account: true }; // 이 PC인지, 누구로 로그인했는지, 계정이 하나라도 있는지
 
 async function loadMe() {
@@ -52,10 +52,12 @@ function showUserIcon() {
 
 // 업데이트와 초기화는 시스템 관리자만 할 수 있다
 function showAdminOnly() {
-  $('upRun').disabled = !me.admin || !me.pc;
-  $('upInfo').textContent = !me.pc ? '업데이트는 앱을 설치한 PC에서만 할 수 있습니다.'
-    : !me.admin ? '시스템 관리자로 로그인하면 업데이트할 수 있습니다.'
-    : 'GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.';
+  if ($('upRun')) { // 휴대폰 화면에는 업데이트가 없다
+    $('upRun').disabled = !me.admin || !me.pc;
+    $('upInfo').textContent = !me.pc ? '업데이트는 앱을 설치한 PC에서만 할 수 있습니다.'
+      : !me.admin ? '시스템 관리자로 로그인하면 업데이트할 수 있습니다.'
+      : 'GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.';
+  }
   $('rsOpen').disabled = !me.admin;
   $('rsWhy').textContent = '이웃 목록과 완료 표시를 모두 지웁니다.' + (me.admin ? '' : ' 시스템 관리자만 할 수 있습니다.');
 }
@@ -159,12 +161,6 @@ async function signedIn() {
     if (!me.pc || !me.admin || err.why !== 'setup') throw err;
     openDbForm(); // 아직 MSSQL에 연결하지 않았으면 이 PC에서는 접속 정보 칸이 나온다
   }
-}
-function openDbForm() {
-  $('userDlg').close();
-  if (!$('addDlg').open) openAdd();
-  pane = 'store';
-  renderGroups();
 }
 function signInError(err) {
   $('keyInfo').textContent = err.why === 'setup'
