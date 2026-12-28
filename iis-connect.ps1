@@ -192,27 +192,70 @@ function New-OwnSite($App) {
   for ($i = 0; $i -lt 15 -and (Get-Page (Get-Address $site) '/').Text -notmatch 'data\.js'; $i++) { Start-Sleep -Seconds 1 }
   return $site
 }
-# 내 도메인으로 여는 전용 사이트에 휴대폰용 주소(m.)를 더한다. www로 시작하면 www 자리에 m을 넣는다.
-# 화면은 main.html이 주소를 보고 고르므로 같은 사이트에 이름만 하나 더 붙인다. 붙인 주소를 돌려준다
-function Add-MobileAddress($App) {
-  if (-not $App.OwnSite) { return }
-  $name, $port = (Get-Address $App.Site).Name -split ':'
-  if (-not $port) { $port = 80 }
-  if ($name -notmatch '\.' -or $name -match '^m\.|(^|\.)localhost$|^[\d.]+$') { return }
-  $mobile = 'm.' + ($name -replace '^www\.')
-  $url = "http://$mobile$(if ($port -ne 80) { ":$port" })/"
-  if (Get-WebBinding -Name $App.OwnSite -Protocol http -Port $port -HostHeader $mobile) { return $url }
-  $user = Find-User $port $mobile
-  if ($user) { Write-Host "휴대폰용 주소를 더하지 않았습니다. $user 이미 $mobile 을 씁니다." -ForegroundColor Yellow; return }
-  New-WebBinding -Name $App.OwnSite -Protocol http -Port $port -HostHeader $mobile
-  return $url
-}
 # 파일을 지운 곳에 남은 전용 사이트와 빈 폴더를 치운다. 다른 파일이 있는 폴더와, 다른 페이지도 여는 사이트의 폴더는 그대로 둔다
 function Clear-Place($App) {
   if ($App.OwnSite -and (Get-Website | Where-Object { $_.Name -eq $App.OwnSite })) { Remove-Website -Name $App.OwnSite }
   $folders = @('app', 'App_Data' | ForEach-Object { Join-Path $App.Dir $_ })
   if ($App.OwnSite -or $App.Path -ne '/') { $folders += $App.Dir }
   foreach ($f in $folders) { if ((Test-Path -LiteralPath $f) -and -not (Get-ChildItem -LiteralPath $f -Force)) { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue } }
+}
+
+# ---------- 휴대폰용 주소(m.) ----------
+# 앱이 있는 사이트의 도메인마다 앞에 m.을 붙인 바인딩을 더한다. www로 시작하면 www 자리에 m을 넣는다.
+# 어느 화면을 보여줄지는 main.html이 주소를 보고 고른다. 더한 바인딩은 적어 두었다가 해제하거나 주소를 옮길 때 그것만 뺀다
+$MobileList = Join-Path $Root '.iis-mobile-bindings' # 한 줄에 하나씩: 프로토콜|바인딩|사이트 이름
+
+# 이 이름으로 쓸 수 있는 인증서를 이 PC에서 찾는다. 원래 주소가 쓰는 인증서를 먼저 본다
+function Find-Certificate([string]$Name, [string]$Store, [string]$Now) {
+  $wild = '*' + ($Name -replace '^[^.]+') # *.example.com은 바로 아래 이름 하나만 덮는다
+  Get-ChildItem -LiteralPath "Cert:\LocalMachine\$Store" |
+    Where-Object { $_.HasPrivateKey -and $_.NotBefore -le (Get-Date) -and $_.NotAfter -gt (Get-Date) -and ($_.DnsNameList.Unicode | Where-Object { $_ -in $Name, $wild }) } |
+    Sort-Object @{ Expression = { $_.Thumbprint -eq $Now }; Descending = $true }, @{ Expression = 'NotAfter'; Descending = $true } | Select-Object -First 1
+}
+function Add-MobileBinding([string]$SiteName, $From) {
+  if ($From.protocol -notin 'http', 'https' -or $From.bindingInformation -notmatch '^(.*):(\d+):(.+)$') { return } # 이름이 빈 바인딩은 m. 주소도 이미 받는다
+  $ip, $port, $name = $Matches[1], $Matches[2], $Matches[3]
+  if ($name -notmatch '\.' -or $name -match '^m\.|\*|(^|\.)localhost$|^[\d.]+$') { return }
+  $mobile = 'm.' + ($name -replace '^www\.')
+  $https = $From.protocol -eq 'https'
+  $url = "$($From.protocol)://$mobile$(if ($port -ne $(if ($https) { 443 } else { 80 })) { ":$port" })/"
+  $info = "${ip}:${port}:$mobile"
+  if (Get-WebBinding -Name $SiteName | Where-Object { $_.protocol -eq $From.protocol -and $_.bindingInformation -match ":${port}:$([regex]::Escape($mobile))$" }) { return $url }
+  $user = Find-User $port $mobile
+  if ($user) { Write-Host "휴대폰용 주소를 더하지 않았습니다. $user 이미 쓰는 주소입니다: $url" -ForegroundColor Yellow; return }
+  $new = @{ Name = $SiteName; Protocol = $From.protocol; IPAddress = $ip; Port = $port; HostHeader = $mobile }
+  if ($https) {
+    $store = if ($From.certificateStoreName) { $From.certificateStoreName } else { 'My' }
+    $cert = Find-Certificate $mobile $store $From.certificateHash
+    if (-not $cert) { Write-Host "$mobile 이름이 든 인증서가 이 PC에 없어 https는 더하지 않았습니다. 인증서를 받은 뒤 iis-connect.bat을 다시 실행하면 연결합니다." -ForegroundColor Yellow; return }
+    $new.SslFlags = 1 # 같은 포트에서 이름마다 다른 인증서를 쓴다(SNI)
+  }
+  New-WebBinding @new
+  Add-Content -LiteralPath $MobileList "$($From.protocol)|$info|$SiteName" -Encoding UTF8
+  if ($https) {
+    try { (Get-WebBinding -Name $SiteName -Protocol https | Where-Object { $_.bindingInformation -eq $info }).AddSslCertificate($cert.Thumbprint, $store) }
+    catch { Remove-MobileAddress $SiteName 'https' $info; throw } # 인증서 없는 https 주소를 남기지 않는다
+  }
+  return $url
+}
+function Add-MobileAddress([string]$SiteName) {
+  foreach ($b in @(Get-WebBinding -Name $SiteName)) {
+    # 더하지 못해도 원래 주소는 그대로 쓸 수 있으므로 알리기만 한다
+    try { Add-MobileBinding $SiteName $b } catch { Write-Host "휴대폰용 주소를 더하지 못했습니다: $($_.Exception.Message)" -ForegroundColor Yellow }
+  }
+}
+# 이 앱이 더한 바인딩만 뺀다. 프로토콜과 바인딩을 주면 그것 하나만 뺀다
+function Remove-MobileAddress([string]$SiteName, [string]$Protocol, [string]$Info) {
+  if (-not (Test-Path -LiteralPath $MobileList)) { return }
+  $keep = foreach ($line in @(Get-Content -LiteralPath $MobileList -Encoding UTF8 | Where-Object { $_ })) {
+    $type, $binding, $site = $line -split '\|', 3
+    if ($site -ne $SiteName -or ($Info -and ($type -ne $Protocol -or $binding -ne $Info))) { $line; continue }
+    $old = Get-WebBinding -Name $site | Where-Object { $_.protocol -eq $type -and $_.bindingInformation -eq $binding }
+    if (-not $old) { continue }
+    if ($type -eq 'https' -and $old.certificateHash) { try { $old.RemoveSslCertificate() } catch { Write-Host "인증서 연결을 풀지 못했습니다: $binding" -ForegroundColor Yellow } }
+    $old | Remove-WebBinding
+  }
+  if ($keep) { Set-Content -LiteralPath $MobileList $keep -Encoding UTF8 } else { Remove-Item -LiteralPath $MobileList }
 }
 
 # ---------- Referer 허락 ----------
@@ -387,22 +430,19 @@ try {
   }
   # 여기부터는 되돌리지 않는다. 앱이 없어진 곳에 남은 것을 치운다
   if ($Remove) {
-    foreach ($a in $apps) { Clear-Place $a }
+    foreach ($a in $apps) { Remove-MobileAddress $a.Site.Name; Clear-Place $a }
     Write-Host '해제 완료' -ForegroundColor Green
   } else {
     if ($old) {
-      try { Uninstall-App $old.Dir; Clear-Place $old }
+      try { Uninstall-App $old.Dir; Remove-MobileAddress $old.Site.Name; Clear-Place $old }
       catch { Write-Host "예전 주소의 파일을 다 지우지 못했습니다: $($old.Dir) ($($_.Exception.Message))" -ForegroundColor Yellow }
     }
     Write-Host "$(if ($target) { '설치' } else { '패치' }) 완료$(if ($now) { ": $now 버전이 적용되었습니다." })" -ForegroundColor Green
     if ($target) { Write-Host "이 주소로 여세요: $($target.Url)" }
-    # 더하지 못해도 원래 주소는 그대로 쓸 수 있으므로 알리기만 한다
-    foreach ($a in $apps) {
-      try { $mobile = Add-MobileAddress $a; if ($mobile) { Write-Host "휴대폰용 주소: $mobile (DNS에도 이 이름을 넣어야 열립니다)" } }
-      catch { Write-Host "휴대폰용 주소를 더하지 못했습니다: $($_.Exception.Message)" -ForegroundColor Yellow }
-    }
+    $mobile = @($apps | ForEach-Object { $path = $_.Path.TrimStart('/'); Add-MobileAddress $_.Site.Name | ForEach-Object { "$_$path" } } | Select-Object -Unique)
+    if ($mobile) { Write-Host "휴대폰용 주소: $($mobile -join ', ') (DNS에도 이 이름을 넣어야 열립니다)" }
     if ($target.HostName -and $target.HostName -notlike '*.localhost') { Write-Host '도메인이 이 PC를 가리키도록 설정되어 있어야 열립니다.' -ForegroundColor Yellow }
   }
-  $wait = if ($target -or $noAsp) { 15 } else { 3 }
+  $wait = if ($target -or $noAsp -or $mobile) { 15 } else { 3 }
 } catch { Write-Host "실패: $($_.Exception.Message)" -ForegroundColor Red }
 if ($wait) { Write-Host "${wait}초 뒤 자동으로 닫힙니다."; Start-Sleep -Seconds $wait } else { [void](Read-Host '엔터를 누르면 닫힙니다') }

@@ -3,6 +3,7 @@ data.json.*
 .iis-proxy-enabled-by-app
 .iis-referer-allowed-by-app
 .iis-applied
+.iis-mobile-bindings
 public/version.json
 node_modules/
 .claude/
