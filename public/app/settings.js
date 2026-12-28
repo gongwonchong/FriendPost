@@ -1,5 +1,5 @@
-// 설정 창: 이웃 그룹, 댓글 관리, 테마, 업데이트, 저장소
-let pane = 'group'; // 오른쪽에 보여줄 것: 이웃 그룹(group), 네이버 댓글 관리(comments), 저장소(store)
+// 설정 창: 이웃 그룹, 댓글 관리, 테마, 저장소, 기타(업데이트, 댓글창 자동 닫힘)
+let pane = 'group'; // 오른쪽에 보여줄 것: 이웃 그룹(group), 네이버 댓글 관리(comments), 저장소(store), 기타(etc)
 let group = null; // 보고 있는 그룹
 let gathered = false; // 이웃을 새로 담았는지
 const picked = new Set(); // 체크한 이웃
@@ -14,6 +14,7 @@ function openAdd() {
   $('myId').value = S.myId || '';
   $('addText').value = '';
   document.querySelector(`#themes input[value=${themePref()}]`).checked = true;
+  showAuto();
   showStore();
   showVersion();
   loadStore();
@@ -60,6 +61,7 @@ function renderMenu() {
   $('allCm').title = S.myId ? '' : '내 블로그 아이디를 먼저 적어주세요';
   $('allCm').setAttribute('aria-pressed', pane === 'comments');
   $('stOpen').setAttribute('aria-pressed', pane === 'store');
+  $('etcOpen').setAttribute('aria-pressed', pane === 'etc');
 }
 function openGroup(g) {
   pane = 'group';
@@ -73,6 +75,7 @@ function openGroup(g) {
 function renderPane() {
   $('cMain').hidden = pane !== 'comments';
   $('sMain').hidden = pane !== 'store';
+  $('etcMain').hidden = pane !== 'etc';
   $('gNone').hidden = pane !== 'group' || group !== null;
   $('gMain').hidden = pane !== 'group' || group === null;
   $('stNote').textContent = '';
@@ -266,7 +269,24 @@ $('themes').onchange = (e) => {
   applyTheme();
 };
 
-// ---------- 업데이트 ----------
+// ---------- 기타: 댓글창 자동 닫힘 ----------
+$('etcOpen').onclick = () => {
+  pane = 'etc';
+  renderGroups();
+};
+function showAuto() {
+  $('autoBox').hidden = !winMode();
+  $('autoSw').checked = autoClose();
+  $('autoText').textContent = autoClose() ? '켜기' : '끄기';
+}
+$('autoSw').onchange = (e) => {
+  localStorage.setItem('autoClose', e.target.checked ? 'on' : 'off');
+  showAuto();
+  if (autoClose()) closeComment(); // 남아 있던 댓글창도 바로 닫는다
+  else renderSide();
+};
+
+// ---------- 기타: 업데이트 ----------
 // iis-connect.bat이 등록해 둔 주소로 update.bat을 실행한다. 버전 비교는 검은 창(update.ps1)이 하고,
 // 여기서는 iis-connect.ps1이 남긴 version.json이 바뀌면 화면을 새로 연다
 async function appliedVersion() {

@@ -10,14 +10,16 @@ const commentUrl = (p) => `${MOBILE}/CommentList.naver?blogId=${p.blogId}&logNo=
 const readUrl = (p) => (mode === 'pc' ? postUrl(p) : `${MOBILE}/PostView.naver?blogId=${p.blogId}&logNo=${p.logNo}`);
 
 function select(p) {
+  const moved = p?.key !== current?.key; // 다른 글로 옮겼는지
   current = p;
   if (!p) { closeComment(); closeRead(); }
-  if (p && mine()) sideOpen = true; // 내 글은 댓글을 보려고 고르는 것이라 댓글창을 바로 연다
+  else if (mine()) sideOpen = true; // 내 글은 댓글을 보려고 고르는 것이라 댓글창을 바로 연다
+  else if (moved && autoClose()) closeComment(); // 자동 닫힘을 끄면 열어 둔 댓글창도 같은 글로 옮긴다
   $('app').classList.toggle('open', !!p);
   renderHead();
   if (p && winMode()) showRead();
   // 댓글창이 늦지 않도록 가장 먼저 열고, 목록과 글은 그다음에 그린다
-  if (p && sideOpen) showComment(); // 열어 둔 댓글창도 같은 글로
+  if (p && sideOpen) showComment();
   render();
   if (p && sideOpen) setTimeout(() => { if (current === p) renderFrame(); });
   else renderFrame();
@@ -80,6 +82,7 @@ function readFrame(p) {
 function renderSide() {
   // 네이버 창으로 읽을 때는 글 창의 크기가 달라지지 않게 댓글 자리를 늘 비워 둔다
   $('side').hidden = !(current && (sideOpen || winMode()));
+  $('sInfo').textContent = autoClose() ? '이 화면으로 돌아오면 댓글창은 저절로 닫힙니다.' : '안 보이면 이 화면 뒤에 있는 것입니다.';
   $('sShow').textContent = sideOpen ? '댓글창 앞으로' : '댓글창 열기';
   $('sClose').hidden = !sideOpen;
 }
@@ -124,21 +127,29 @@ function closeRead() {
   readWin = null;
 }
 
-// 글창을 벗어나 이 화면으로 돌아오면 글창을 닫는다.
-// 돌아오면서 누른 버튼이 글을 다시 부르거나(댓글 달기, 다른 글) 곧바로 다른 창으로 가면 닫지 않는다.
+// 네이버 창을 벗어나 이 화면으로 돌아오면 글창을 닫고, 자동 닫힘을 켰으면 댓글창도 닫는다.
+// 돌아오면서 누른 버튼이 창을 다시 부르거나(댓글 달기, 다른 글) 곧바로 다른 창으로 가면 닫지 않는다.
 let leaveTimer;
+function leave() {
+  closeRead();
+  if (autoClose()) closeComment();
+}
 addEventListener('focus', () => {
   clearTimeout(leaveTimer);
-  leaveTimer = setTimeout(closeRead, 500);
+  leaveTimer = setTimeout(leave, 500);
 });
 addEventListener('blur', () => clearTimeout(leaveTimer));
 
 // ---------- 댓글창 ----------
-let sideOpen = false; // 한 번 열면 다른 글을 골라도 열어 둔다
+// 설정의 '댓글창 자동 닫힘'. 처음에는 켜져 있다.
+// 휴대폰에서는 이 화면에서 글을 읽으며 댓글을 쓰므로 닫지 않는다
+const autoClose = () => winMode() && localStorage.getItem('autoClose') !== 'off';
+let sideOpen = false; // 댓글창을 열어 두었는지
 let commentWin = null;
 let commentKey = ''; // 댓글창에 열려 있는 글
 
 function openCommentWindow(url) {
+  clearTimeout(leaveTimer);
   commentKey = current.key;
   commentWin = dock($('side'), url, 'naver-comment');
   if (!commentWin) toast(POPUP_BLOCKED);
@@ -189,8 +200,9 @@ function tidyClosed() {
   }
 }
 
-// 네이버 창을 최소화해도 닫는다. 다른 사이트 창의 상태는 볼 수 없으므로, 클릭 없이 이 화면이 앞으로 나왔는데
-// 마우스가 그 창의 최소화 버튼이 있던 자리에 있으면 최소화한 것으로 본다. 이 화면을 클릭했거나 Alt+Tab이면 그대로 둔다.
+// 네이버 창을 최소화해도 닫는다. 돌아와도 열어 두는 창(자동 닫힘을 끈 댓글창, 댓글 관리)에 필요하다.
+// 다른 사이트 창의 상태는 볼 수 없으므로, 클릭 없이 이 화면이 앞으로 나왔는데 마우스가 그 창의 최소화 버튼이 있던
+// 자리에 있으면 최소화한 것으로 본다. 이 화면을 클릭했거나 Alt+Tab이면 그대로 둔다.
 let returnedAt = 0;
 addEventListener('focus', () => {
   returnedAt = Date.now();

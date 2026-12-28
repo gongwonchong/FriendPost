@@ -58,7 +58,7 @@ darkOS.addEventListener('change', applyTheme);
       <div id="frame"></div>
       <section id="side" aria-label="댓글" hidden>
         <p><b>댓글창은 이 자리에 네이버 창으로 열립니다.</b></p>
-        <p>안 보이면 이 화면 뒤에 있는 것입니다.</p>
+        <p id="sInfo"></p>
         <button class="primary" id="sShow">댓글창 앞으로</button>
         <button id="sLogin">네이버 로그인</button>
         <button class="plain" id="sClose">댓글창 닫기</button>
@@ -165,13 +165,8 @@ darkOS.addEventListener('change', applyTheme);
           <label><input type="radio" name="theme" value="dark">다크</label>
         </div>
       </section>
-      <section class="backup">
-        <h3>업데이트</h3>
-        <p id="upVer"></p>
-        <p id="upInfo" role="status">GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.</p>
-        <button id="upRun">업데이트</button>
-      </section>
       <section><h3>데이터</h3><button id="stOpen">저장소 관리</button></section>
+      <section><button id="etcOpen">기타</button></section>
     </nav>
     <div class="gmain" id="gNone"><p>왼쪽에서 가져올 서로이웃 그룹을 먼저 만들어 주세요. 필요한 그룹만 만들면 됩니다.</p></div>
     <div class="gmain" id="cMain" hidden>
@@ -179,7 +174,19 @@ darkOS.addEventListener('change', applyTheme);
       <p id="cInfo" role="status">안 보이면 이 화면 뒤에 있는 것입니다.</p>
       <button class="primary" id="cShow">관리 페이지 앞으로</button>
     </div>
-    <div class="gmain" id="sMain" hidden>
+    <div class="gmain parts" id="etcMain" hidden>
+      <section class="backup">
+        <h3>업데이트</h3>
+        <p id="upVer"></p>
+        <p id="upInfo" role="status">GitHub에서 최신 소스를 받아 이 PC의 IIS에 반영합니다.</p>
+        <button id="upRun">업데이트</button>
+      </section>
+      <section class="backup" id="autoBox">
+        <label class="switch"><b>댓글창 자동 닫힘</b><span id="autoText" aria-hidden="true"></span><input type="checkbox" role="switch" id="autoSw" aria-describedby="autoInfo"></label>
+        <p id="autoInfo">켜면 이 화면으로 돌아올 때 댓글창이 닫힙니다. 등록하지 않은 댓글은 지워질 수 있으니, 남겨 두려면 끄세요.</p>
+      </section>
+    </div>
+    <div class="gmain parts" id="sMain" hidden>
       <p id="stNote" role="status"></p>
       <section class="backup">
         <h3>저장 방식</h3>
