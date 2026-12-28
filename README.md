@@ -84,6 +84,18 @@ git clone https://github.com/gongwonchong/FriendPost.git C:\FriendPost
 2. 이 PC의 `C:\Windows\System32\drivers\etc\hosts` 파일에 `127.0.0.1 friendpost.example.com`을 한 줄 넣습니다. 업데이트와 SQL 접속 정보는 앱을 설치한 PC에서만 바꿀 수 있는데, 공유기를 거쳐 돌아오면 다른 기기로 보이기 때문입니다.
 3. `https`로 쓰려면 IIS 관리자에서 `FriendPost (friendpost.example.com)` 사이트에 인증서를 연결합니다. `http` 바인딩은 지우지 마세요.
 
+도메인으로 설치하면 휴대폰 화면이 바로 열리는 `m.` 주소도 같은 사이트에 자동으로 붙습니다. 이미 도메인으로 설치했다면 다음 업데이트 때 붙습니다.
+
+| 설치한 주소 | 휴대폰용 주소 |
+| --- | --- |
+| `www.example.com` | `m.example.com` |
+| `friendpost.example.com` | `m.friendpost.example.com` |
+
+- DNS에도 `m.` 이름을 넣어 원래 주소와 같은 곳을 가리키게 합니다. `https`로 쓰려면 `m.` 이름의 `https` 바인딩과 인증서도 따로 연결합니다.
+- `m.` 주소는 PC에서 열어도 휴대폰 화면이 나옵니다. 원래 주소를 휴대폰으로 열어도 지금처럼 휴대폰 화면이 나옵니다.
+- 브라우저는 두 주소를 다른 사이트로 보므로 로그인과 테마는 주소마다 따로 정합니다. JSON이면 이웃 목록도 따로 저장됩니다.
+- 다른 사이트 아래의 폴더(`www.example.com/FriendPost`)에 설치했다면 그 사이트의 설정은 건드리지 않습니다. IIS 관리자에서 그 사이트에 `m.example.com` 바인딩을 직접 더하면 `m.example.com/FriendPost`로 열립니다.
+
 ## MSSQL로 저장하기
 
 설치 화면에서 MSSQL을 골랐거나 설정의 **저장소 관리**에서 **MSSQL로 옮기기**를 누른 경우에만 해당합니다. JSON이면 로그인과 계정 기능이 없습니다.
@@ -201,7 +213,7 @@ SSMS에서는 조회만 하세요. 직접 고치면 열려 있던 화면이 바�
   - `account.js`: 계정 창(로그인, 회원가입, 비밀번호, OTP, 계정 관리)
   - `qr.js`: OTP를 등록할 때 보여주는 QR
   - `main.js`: 시작. 다른 파일을 모두 읽은 뒤 마지막에 실행됩니다
-- `public/mobile.html`: 휴대폰용 본 화면. 휴대폰으로 `main.html`을 열면 이 화면으로 넘어갑니다. `data.js`와 `public/app`의 `common.js`, `feed.js`, `replies.js`, `account.js`, `qr.js`, `main.js`는 PC 화면과 함께 쓰고, 아래 세 파일만 따로 둡니다
+- `public/mobile.html`: 휴대폰용 본 화면. 휴대폰이나 `m.` 주소로 `main.html`을 열면 이 화면으로 넘어갑니다. `data.js`와 `public/app`의 `common.js`, `feed.js`, `replies.js`, `account.js`, `qr.js`, `main.js`는 PC 화면과 함께 쓰고, 아래 세 파일만 따로 둡니다
   - `phone.css`: 휴대폰 화면의 모양
   - `phone-post.js`: 고른 글, 알림, 뒤로 가기
   - `phone-settings.js`: 이웃 관리와 설정

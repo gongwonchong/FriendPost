@@ -192,6 +192,21 @@ function New-OwnSite($App) {
   for ($i = 0; $i -lt 15 -and (Get-Page (Get-Address $site) '/').Text -notmatch 'data\.js'; $i++) { Start-Sleep -Seconds 1 }
   return $site
 }
+# 내 도메인으로 여는 전용 사이트에 휴대폰용 주소(m.)를 더한다. www로 시작하면 www 자리에 m을 넣는다.
+# 화면은 main.html이 주소를 보고 고르므로 같은 사이트에 이름만 하나 더 붙인다. 붙인 주소를 돌려준다
+function Add-MobileAddress($App) {
+  if (-not $App.OwnSite) { return }
+  $name, $port = (Get-Address $App.Site).Name -split ':'
+  if (-not $port) { $port = 80 }
+  if ($name -notmatch '\.' -or $name -match '^m\.|(^|\.)localhost$|^[\d.]+$') { return }
+  $mobile = 'm.' + ($name -replace '^www\.')
+  $url = "http://$mobile$(if ($port -ne 80) { ":$port" })/"
+  if (Get-WebBinding -Name $App.OwnSite -Protocol http -Port $port -HostHeader $mobile) { return $url }
+  $user = Find-User $port $mobile
+  if ($user) { Write-Host "휴대폰용 주소를 더하지 않았습니다. $user 이미 $mobile 을 씁니다." -ForegroundColor Yellow; return }
+  New-WebBinding -Name $App.OwnSite -Protocol http -Port $port -HostHeader $mobile
+  return $url
+}
 # 파일을 지운 곳에 남은 전용 사이트와 빈 폴더를 치운다. 다른 파일이 있는 폴더와, 다른 페이지도 여는 사이트의 폴더는 그대로 둔다
 function Clear-Place($App) {
   if ($App.OwnSite -and (Get-Website | Where-Object { $_.Name -eq $App.OwnSite })) { Remove-Website -Name $App.OwnSite }
@@ -381,6 +396,11 @@ try {
     }
     Write-Host "$(if ($target) { '설치' } else { '패치' }) 완료$(if ($now) { ": $now 버전이 적용되었습니다." })" -ForegroundColor Green
     if ($target) { Write-Host "이 주소로 여세요: $($target.Url)" }
+    # 더하지 못해도 원래 주소는 그대로 쓸 수 있으므로 알리기만 한다
+    foreach ($a in $apps) {
+      try { $mobile = Add-MobileAddress $a; if ($mobile) { Write-Host "휴대폰용 주소: $mobile (DNS에도 이 이름을 넣어야 열립니다)" } }
+      catch { Write-Host "휴대폰용 주소를 더하지 못했습니다: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
     if ($target.HostName -and $target.HostName -notlike '*.localhost') { Write-Host '도메인이 이 PC를 가리키도록 설정되어 있어야 열립니다.' -ForegroundColor Yellow }
   }
   $wait = if ($target -or $noAsp) { 15 } else { 3 }
