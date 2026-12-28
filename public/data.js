@@ -148,7 +148,7 @@ const why = (e) => WHY[e.why] || (/^query \d+$/.test(e.why) ? `SQL Server에 연
 const ASKED = 'friendpost-asked';
 async function needInstall() {
   if (localStorage.getItem(ASKED) || where === 'db') return false;
-  try { const info = await setup(); return info.pc && !info.ready; } catch { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname); }
+  try { const info = await setup(); return info.pc && !info.ready; } catch { return /^(.+\.)?localhost$|^127\.0\.0\.1$/.test(location.hostname); }
 }
 const installed = () => localStorage.setItem(ASKED, '1');
 // 업데이트한 뒤 브라우저에 남은 옛 화면이 열리지 않도록, 새것인지 확인하고 넘어간다
